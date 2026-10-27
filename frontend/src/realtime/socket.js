@@ -1,10 +1,12 @@
 ﻿import { io } from 'socket.io-client';
 import { getApiOrigin } from '../api';
+import { getAuthToken } from '../utils/session';
 
 export function connectDuelRoomSocket(roomCode, handlers = {}) {
   const socket = io(getApiOrigin(), {
     transports: ['websocket', 'polling'],
     withCredentials: true,
+    auth: { token: getAuthToken() },
   });
 
   const normalizedRoomCode = roomCode?.trim().toUpperCase();

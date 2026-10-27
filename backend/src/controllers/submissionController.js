@@ -20,7 +20,10 @@ export const syncCodeforcesProblemSubmissions = asyncHandler(async (req, res) =>
       roomCode: syncResult.room.roomCode,
       status: syncResult.room.status,
       participants: syncResult.room.participants,
-      winner: syncResult.room.winner,
+      winnerTeam: syncResult.room.winnerTeam,
+      currentProblemOrder: syncResult.room.currentProblemOrder,
+      teamAScore: syncResult.room.teamAScore,
+      teamBScore: syncResult.room.teamBScore,
       completedAt: syncResult.room.completedAt,
     },
   });

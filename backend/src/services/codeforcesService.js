@@ -83,6 +83,34 @@ const safeFetchJson = async (methodName, params = {}) => {
   return data.result;
 };
 
+const decodeHtml = (value) => value
+  .replace(/<[^>]*>/g, '')
+  .replace(/&#(\d+);/g, (_match, code) => String.fromCodePoint(Number(code)))
+  .replace(/&#x([0-9a-f]+);/gi, (_match, code) => String.fromCodePoint(parseInt(code, 16)))
+  .replace(/&lt;/g, '<')
+  .replace(/&gt;/g, '>')
+  .replace(/&quot;/g, '"')
+  .replace(/&#39;|&apos;/g, "'")
+  .replace(/&amp;/g, '&');
+
+const getSubmissionSource = async (submission) => {
+  if (!submission?.contestId || !submission?.id) return null;
+
+  try {
+    const response = await fetch(
+      `https://codeforces.com/contest/${submission.contestId}/submission/${submission.id}`,
+      { headers: { accept: 'text/html', 'user-agent': 'LetsDuelBackend/1.0' } },
+    );
+    if (!response.ok) return null;
+
+    const html = await response.text();
+    const match = html.match(/id=["']program-source-text["'][^>]*>([\s\S]*?)<\/pre>/i);
+    return match ? decodeHtml(match[1]) : null;
+  } catch {
+    return null;
+  }
+};
+
 export const mapCodeforcesVerdictToStatus = (verdict) => {
   if (!verdict) return SUBMISSION_STATUSES.RUNNING;
 
@@ -107,7 +135,11 @@ export const ensureCodeforcesHandleExists = async (handle) => {
   return users[0];
 };
 
-export const verifyCodeforcesCompilationErrorToken = async ({ handle, token: _token }) => {
+export const verifyCodeforcesCompilationErrorToken = async ({ handle, token }) => {
+  if (!token || token.length < 12) {
+    throw new AppError('Verification token is required', 400);
+  }
+
   await ensureCodeforcesHandleExists(handle);
 
   const submissions = await safeFetchJson('user.status', {
@@ -118,11 +150,20 @@ export const verifyCodeforcesCompilationErrorToken = async ({ handle, token: _to
 
   const fifteenMinutesAgo = Date.now() - 15 * 60 * 1000;
 
-  const matchingSubmission = submissions.find((submission) => {
+  const candidates = submissions.filter((submission) => {
     const isCompilationError = submission.verdict === 'COMPILATION_ERROR';
     const submittedAtMs = (submission.creationTimeSeconds || 0) * 1000;
     return isCompilationError && submittedAtMs >= fifteenMinutesAgo;
   });
+
+  let matchingSubmission = null;
+  for (const submission of candidates) {
+    const source = await getSubmissionSource(submission);
+    if (source && source.includes(token)) {
+      matchingSubmission = submission;
+      break;
+    }
+  }
 
   return {
     verified: Boolean(matchingSubmission),

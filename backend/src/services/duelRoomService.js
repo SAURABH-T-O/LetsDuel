@@ -50,14 +50,36 @@ export const createDuelRoom = async ({ creator, mode, settings }) => {
 export const getRoomByCode = async (roomCode) => {
   const room = await DuelRoom.findOne({
     roomCode: roomCode.toUpperCase(),
-  })
-    .populate('creator', 'username codeforcesHandle')
-    .populate('problems.problem');
+  });
 
   if (!room) {
     throw new AppError('Duel room not found', 404);
   }
 
+  await finalizeExpiredDuelRoom(room);
+
+  await room
+    .populate('creator', 'username codeforcesHandle')
+    .populate('problems.problem');
+
+  return room;
+};
+
+export const finalizeExpiredDuelRoom = async (room) => {
+  if (
+    room.status !== ROOM_STATUSES.ACTIVE ||
+    !room.endsAt ||
+    new Date(room.endsAt).getTime() > Date.now()
+  ) {
+    return room;
+  }
+
+  room.status = ROOM_STATUSES.COMPLETED;
+  room.completedAt = room.endsAt;
+  room.winnerTeam = room.teamAScore === room.teamBScore
+    ? 'DRAW'
+    : room.teamAScore > room.teamBScore ? 'A' : 'B';
+  await room.save();
   return room;
 };
 
@@ -189,13 +211,10 @@ export const startDuelRoom = async ({ roomCode, user }) => {
   }
 
   const isCreator = room.creator.toString() === user._id.toString();
-  const isParticipant = room.participants.some(
-    (participant) => participant.user.toString() === user._id.toString(),
-  );
 
-  if (!isCreator && !isParticipant) {
+  if (!isCreator) {
     throw new AppError(
-      'Only the creator or a participant can start this room',
+      'Only the room creator can start this contest',
       403,
     );
   }
@@ -224,19 +243,23 @@ export const startDuelRoom = async ({ roomCode, user }) => {
 
   const totalPlayers = room.participants.length;
 
-  if (totalPlayers === 0 || (teamACount === 0 && teamBCount === 0)) {
+  if (totalPlayers < 2 || teamACount === 0 || teamBCount === 0) {
     throw new AppError(
-      'At least one player in either team is required to start the duel',
+      'At least one player must be assigned to both Team A and Team B',
       400,
     );
   }
 
   room.problems = await selectProblemsForRoom(
-    room.settings,
+    {
+      ...room.settings.toObject(),
+      participants: room.participants,
+    },
   );
 
   room.status = ROOM_STATUSES.ACTIVE;
   room.startedAt = new Date();
+  room.currentProblemOrder = 1;
 
   room.endsAt = new Date(
     Date.now() +

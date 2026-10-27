@@ -184,6 +184,11 @@ const duelRoomSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    currentProblemOrder: {
+      type: Number,
+      default: 1,
+      min: 1,
+    },
     cancelledAt: {
       type: Date,
       default: null,

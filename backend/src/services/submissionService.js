@@ -14,6 +14,7 @@ import {
   mapCodeforcesVerdictToStatus,
 } from './codeforcesService.js';
 import { AppError } from '../utils/AppError.js';
+import { finalizeExpiredDuelRoom } from './duelRoomService.js';
 
 const DEFAULT_SUBMISSION_FETCH_COUNT = 100;
 const WRONG_SUBMISSION_PENALTY = 10;
@@ -23,12 +24,6 @@ const getParticipant = (room, userId) => {
     (participant) => participant.user.toString() === userId.toString(),
   );
 };
-
-const createPlayerSnapshot = (participant) => ({
-  user: participant.user,
-  username: participant.username,
-  codeforcesHandle: participant.codeforcesHandle,
-});
 
 const isSubmissionInsideRoomWindow = ({ submission, room }) => {
   const submittedAt = getCodeforcesSubmissionDate(submission);
@@ -258,13 +253,24 @@ const applySubmissionScoring = async ({
   }
 
   if (firstAcceptedSubmission) {
-    room.winner = createPlayerSnapshot(
-      getParticipant(room, firstAcceptedSubmission.user),
-    );
+    const winner = getParticipant(room, firstAcceptedSubmission.user);
+    if (winner) {
+      roomProblem.solvedByTeam = winner.team;
+      roomProblem.acceptedAt = firstAcceptedSubmission.submittedAt || new Date();
 
-    room.status = ROOM_STATUSES.COMPLETED;
-    room.completedAt =
-      firstAcceptedSubmission.submittedAt || new Date();
+      if (winner.team === 'A') room.teamAScore += roomProblem.points;
+      if (winner.team === 'B') room.teamBScore += roomProblem.points;
+
+      if (room.currentProblemOrder >= room.problems.length) {
+        room.status = ROOM_STATUSES.COMPLETED;
+        room.completedAt = roomProblem.acceptedAt;
+        room.winnerTeam = room.teamAScore === room.teamBScore
+          ? 'DRAW'
+          : room.teamAScore > room.teamBScore ? 'A' : 'B';
+      } else {
+        room.currentProblemOrder += 1;
+      }
+    }
   }
 
   await room.save();
@@ -292,6 +298,8 @@ export const syncCodeforcesSubmissionsForProblem = async ({
     throw new AppError('Duel room not found', 404);
   }
 
+  await finalizeExpiredDuelRoom(room);
+
   if (room.status !== ROOM_STATUSES.ACTIVE) {
     throw new AppError('Room is not active', 400);
   }
@@ -314,6 +322,10 @@ export const syncCodeforcesSubmissionsForProblem = async ({
       'Problem is not part of this room',
       400,
     );
+  }
+
+  if (roomProblem.order !== room.currentProblemOrder) {
+    throw new AppError('That problem is not currently unlocked', 400);
   }
 
   const problem = await Problem.findById(roomProblem.problem);

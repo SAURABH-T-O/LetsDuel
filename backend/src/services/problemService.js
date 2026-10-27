@@ -1,32 +1,49 @@
 import { Problem } from '../models/Problem.js';
 import { AppError } from '../utils/AppError.js';
+import { getCodeforcesUserSubmissions } from './codeforcesService.js';
+
+const problemKey = (problem) => `${problem.contestId}:${String(problem.index).toUpperCase()}`;
+
+const shuffle = (items) => {
+  const result = [...items];
+  for (let index = result.length - 1; index > 0; index -= 1) {
+    const randomIndex = Math.floor(Math.random() * (index + 1));
+    [result[index], result[randomIndex]] = [result[randomIndex], result[index]];
+  }
+  return result;
+};
 
 export const selectProblemsForRoom = async ({
   questionCount,
   difficultyMin,
   difficultyMax,
+  onlyUnsolved = true,
+  participants = [],
 }) => {
-  const problems = await Problem.aggregate([
-    {
-      $match: {
-        isActive: true,
-        rating: {
-          $gte: difficultyMin,
-          $lte: difficultyMax,
-        },
-      },
-    },
-    {
-      $sample: {
-        size: questionCount,
-      },
-    },
-    {
-      $sort: {
-        rating: 1,
-      },
-    },
-  ]);
+  const solvedKeys = new Set();
+
+  if (onlyUnsolved) {
+    for (const participant of participants) {
+      const submissions = await getCodeforcesUserSubmissions({
+        handle: participant.codeforcesHandle,
+        from: 1,
+        count: 1000,
+      });
+
+      for (const submission of submissions) {
+        if (submission.verdict === 'OK' && submission.problem?.contestId && submission.problem?.index) {
+          solvedKeys.add(problemKey(submission.problem));
+        }
+      }
+    }
+  }
+
+  const candidates = await Problem.find({
+    isActive: true,
+    rating: { $gte: difficultyMin, $lte: difficultyMax },
+  }).lean();
+
+  const problems = shuffle(candidates.filter((problem) => !solvedKeys.has(problemKey(problem))));
 
   if (problems.length < questionCount) {
     throw new AppError(
@@ -35,7 +52,7 @@ export const selectProblemsForRoom = async ({
     );
   }
 
-  return problems.map((problem, index) => ({
+  return problems.slice(0, questionCount).map((problem, index) => ({
     problem: problem._id,
     order: index + 1,
     points: (index + 1) * 50,

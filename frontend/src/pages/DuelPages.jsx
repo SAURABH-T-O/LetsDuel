@@ -283,7 +283,13 @@ export function TeamLobby({ room, onMoveSlot }) {
 export function ActiveContestPanel({ room, onSyncProblem, syncingProblemId }) {
   const teamA = room.participants?.filter((player) => player.team === 'A') || [];
   const teamB = room.participants?.filter((player) => player.team === 'B') || [];
-  const teamScore = (team) => team.reduce((sum, player) => sum + (player.score || 0), 0);
+  const currentProblem = room.problems?.find((item) => item.order === room.currentProblemOrder) || room.problems?.[0];
+  const visibleProblems = (room.problems || []).filter((item) => item.order <= (room.currentProblemOrder || 1));
+  const teamScore = (team, fallback) => room[fallback] ?? team.reduce((sum, player) => sum + (player.score || 0), 0);
+  const problemClass = (item) => {
+    if (!item.solvedByTeam) return item.order === room.currentProblemOrder ? 'current' : 'unsolved';
+    return item.solvedByTeam === room.viewerTeam ? 'solved-by-team' : 'solved-by-opponent';
+  };
 
   return (
     <div className="active-contest-panel">
@@ -301,30 +307,86 @@ export function ActiveContestPanel({ room, onSyncProblem, syncingProblemId }) {
             <strong>{name}</strong>
             <span>{players.length}</span>
             <span>{players.reduce((sum, p) => sum + (p.solvedCount || 0), 0)}</span>
-            <span>{teamScore(players)}</span>
+            <span>{teamScore(players, name === 'Team A' ? 'teamAScore' : 'teamBScore')}</span>
             <span>{players.reduce((sum, p) => sum + (p.penalty || 0), 0)}</span>
             <span>{players.some((p) => p.lastAcceptedAt) ? 'AC' : '--'}</span>
           </div>
         ))}
       </div>
 
-      <div className="gauntlet-panel">
-        {(room.problems || []).map((item) => {
+      <div className="gauntlet-panel duel-problem-history">
+        {visibleProblems.map((item) => {
           const problem = item.problem || item;
+          const completed = Boolean(item.solvedByTeam);
+          const isCurrent = item.order === room.currentProblemOrder && !completed;
           return (
-            <article className="unlocked" key={problem._id}>
-              <span>{problem.rating || item.rating} rating</span>
+            <article className={`duel-problem-card ${problemClass(item)}`} key={problem._id}>
+              <span>Problem {item.order} of {room.problems.length} · {problem.rating || item.rating} rating</span>
               <strong>{problem.name}</strong>
-              <p>{problem.contestId}{problem.index}</p>
-              <div className="room-action-row">
+              <p>{problem.contestId}{problem.index} · {completed ? `Team ${item.solvedByTeam} solved` : 'Unsolved'}</p>
+              {isCurrent && <div className="room-action-row">
                 <SecondaryButton onClick={() => window.open(problem.url, '_blank', 'noopener,noreferrer')}>Open Codeforces</SecondaryButton>
                 <PrimaryButton loading={syncingProblemId === problem._id} onClick={() => onSyncProblem(problem._id)}>Check Submissions</PrimaryButton>
-              </div>
+              </div>}
             </article>
           );
         })}
       </div>
     </div>
+  );
+}
+
+export function DuelCountdown({ endsAt, onExpire }) {
+  const [remaining, setRemaining] = useState(() => Math.max(0, new Date(endsAt).getTime() - Date.now()));
+
+  useEffect(() => {
+    let expired = false;
+    const update = () => {
+      const next = Math.max(0, new Date(endsAt).getTime() - Date.now());
+      setRemaining(next);
+      if (next === 0 && !expired) {
+        expired = true;
+        onExpire?.();
+      }
+    };
+    update();
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, [endsAt, onExpire]);
+
+  const totalSeconds = Math.ceil(remaining / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  return <strong className={`duel-countdown ${remaining === 0 ? 'expired' : ''}`}>{hours > 0 ? `${String(hours).padStart(2, '0')}:` : ''}{String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}</strong>;
+}
+
+export function DuelResultsPanel({ room }) {
+  const participants = [...(room.participants || [])].sort((a, b) => (b.score || 0) - (a.score || 0));
+
+  return (
+    <section className="duel-results-panel">
+      <div className="duel-results-banner">
+        <span>FINAL RESULT</span>
+        <h2>{room.winnerTeam === 'DRAW' ? 'Draw' : `Team ${room.winnerTeam || '—'} Wins`}</h2>
+        <p>The contest ended with {room.teamAScore || 0} points for Team A and {room.teamBScore || 0} points for Team B.</p>
+      </div>
+      <div className="duel-results-grid">
+        <div className="leaderboard-panel">
+          <div className="leaderboard-head"><span>Player</span><span>Team</span><span>Solved</span><span>Score</span></div>
+          {participants.map((player) => <div className="leaderboard-row" key={player.user || player.username}>
+            <strong>{player.username}</strong><span>Team {player.team}</span><span>{player.solvedCount || 0}</span><span>{player.score || 0}</span>
+          </div>)}
+        </div>
+        <div className="duel-results-problems">
+          {(room.problems || []).map((item) => <article key={item.order} className={item.solvedByTeam ? 'result-solved' : 'result-unsolved'}>
+            <span>Problem {item.order}</span><strong>{item.problem?.name || 'Problem'}</strong>
+            <p>{item.solvedByTeam ? `Team ${item.solvedByTeam} · ${item.points} points` : 'Not solved'}</p>
+          </article>)}
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -446,6 +508,15 @@ export function DuelRoomPage() {
   const [rulesOpen, setRulesOpen] = useState(false);
   const [error, setError] = useState('');
 
+  const refreshRoom = async () => {
+    try {
+      const response = await duelApi.fetchRoom(roomCode);
+      setRoom(response.room || response.data?.room || response);
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
   useEffect(() => {
     if (!isAuthenticated()) navigate('/login', { replace: true, state: { returnTo: `/room/${roomCode}` } });
   }, [navigate, roomCode]);
@@ -474,6 +545,12 @@ export function DuelRoomPage() {
     loadRoom();
     return () => { mounted = false; };
   }, [roomCode]);
+
+  useEffect(() => {
+    if (room?.status !== 'active') return undefined;
+    const timer = window.setInterval(refreshRoom, 5000);
+    return () => window.clearInterval(timer);
+  }, [room?.status, roomCode]);
 
   useEffect(() => {
     if (!roomCode) return undefined;
@@ -514,11 +591,16 @@ export function DuelRoomPage() {
     })
   );
 
+  const currentParticipant = room?.participants?.find((participant) => {
+    const participantId = participant.user?._id || participant.user?.id || participant.user;
+    return currentUserId && participantId && String(participantId) === String(currentUserId);
+  });
+
   const teamAPlayers = room?.participants?.filter((p) => p.team === 'A') || [];
   const teamBPlayers = room?.participants?.filter((p) => p.team === 'B') || [];
   const hasPlayersInEitherTeam = teamAPlayers.length > 0 || teamBPlayers.length > 0 || (room?.participants?.length || 0) > 0;
 
-  const canStartContest = (isCreator || isParticipant || !currentUser) && hasPlayersInEitherTeam;
+  const canStartContest = isCreator && teamAPlayers.length > 0 && teamBPlayers.length > 0;
 
   const moveToSlot = async (team, slot) => {
     setActionLoading(true);
@@ -595,6 +677,7 @@ export function DuelRoomPage() {
           <RoomMetaCard label="Game Mode" value={modeInfo.title} />
           <RoomMetaCard label="Players" value={`${room.participants?.length || 0} joined`} />
           <RoomMetaCard label="Status" value={room.status} />
+          {room.status === 'active' && <div className="room-timer-card"><span>Time Remaining</span><DuelCountdown endsAt={room.endsAt} onExpire={refreshRoom} /></div>}
           <RoomMetaCard label="Duration" value={`${room.settings?.durationMinutes} min`} />
           <RoomMetaCard label="Questions" value={room.settings?.questionCount} />
           <RoomMetaCard label="Difficulty" value={`${room.settings?.difficultyMin}-${room.settings?.difficultyMax}`} />
@@ -605,8 +688,8 @@ export function DuelRoomPage() {
             <div>
               <span>{room.status === 'active' ? 'Contest Active' : 'Ready Status'}</span>
               <strong>
-                {room.winner
-                  ? `${room.winner.username} won`
+                {room.winnerTeam
+                  ? room.winnerTeam === 'DRAW' ? 'Contest ended in a draw' : `Team ${room.winnerTeam} won`
                   : room.status === 'active'
                   ? 'Solve on Codeforces, then sync submissions'
                   : hasPlayersInEitherTeam
@@ -629,7 +712,12 @@ export function DuelRoomPage() {
           {error && <div className="backend-error">{error}</div>}
 
           {room.status === 'active' ? (
-            <ActiveContestPanel room={room} onSyncProblem={syncProblem} syncingProblemId={syncingProblemId} />
+            <>
+              <div className="room-inline-timer"><span>TIME REMAINING</span><DuelCountdown endsAt={room.endsAt} onExpire={refreshRoom} /></div>
+              <ActiveContestPanel room={{ ...room, viewerTeam: currentParticipant?.team }} onSyncProblem={syncProblem} syncingProblemId={syncingProblemId} />
+            </>
+          ) : room.status === 'completed' ? (
+            <DuelResultsPanel room={room} />
           ) : (
             <RoomModePanel room={room} onMoveSlot={moveToSlot} />
           )}
