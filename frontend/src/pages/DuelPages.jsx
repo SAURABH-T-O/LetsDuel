@@ -136,7 +136,7 @@ export function CreateDuelRoomPage() {
           ) : (
             <motion.div className="duel-config-card" key="modes" initial={{ opacity: 0, x: 18 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -18 }}>
               <div className="room-mode-grid">
-                {duelRoomModes.map((item) => (
+                {duelRoomModes.filter((item) => item.id === 'team-duel').map((item) => (
                   <button className={`room-mode-card ${mode === item.id ? 'active' : ''}`} key={item.id} type="button" onClick={() => setMode(item.id)}>
                     <span>{item.tag}</span>
                     <h3>{item.title}</h3>
@@ -308,7 +308,7 @@ export function ActiveContestPanel({ room, onSyncProblem, syncingProblemId }) {
             <span>{players.length}</span>
             <span>{players.reduce((sum, p) => sum + (p.solvedCount || 0), 0)}</span>
             <span>{teamScore(players, name === 'Team A' ? 'teamAScore' : 'teamBScore')}</span>
-            <span>{players.reduce((sum, p) => sum + (p.penalty || 0), 0)}</span>
+            <span>{players.reduce((sum, p) => sum + ((p.wrongSubmissions || 0) * 10), 0)}</span>
             <span>{players.some((p) => p.lastAcceptedAt) ? 'AC' : '--'}</span>
           </div>
         ))}

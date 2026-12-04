@@ -244,6 +244,10 @@ const applySubmissionScoring = async ({
       submission.penaltyApplied === 0
     ) {
       participant.score -= WRONG_SUBMISSION_PENALTY;
+      participant.wrongSubmissions += 1;
+
+      if (participant.team === 'A') room.teamAScore -= WRONG_SUBMISSION_PENALTY;
+      if (participant.team === 'B') room.teamBScore -= WRONG_SUBMISSION_PENALTY;
 
       submission.penaltyApplied = WRONG_SUBMISSION_PENALTY;
       await submission.save();
