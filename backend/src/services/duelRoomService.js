@@ -44,6 +44,8 @@ export const createDuelRoom = async ({ creator, mode, settings }) => {
     ],
   });
 
+  await populateRoomDetails(room);
+
   return room;
 };
 
@@ -137,6 +139,7 @@ export const joinDuelRoom = async ({ roomCode, user }) => {
   );
 
   if (alreadyJoined) {
+    await populateRoomDetails(room);
     return room;
   }
 
@@ -180,6 +183,7 @@ export const joinDuelRoom = async ({ roomCode, user }) => {
   room.participants.push(participant);
 
   await room.save();
+  await populateRoomDetails(room);
 
   return room;
 };
@@ -243,6 +247,7 @@ export const moveTeamSlot = async ({
   participant.slot = slot;
 
   await room.save();
+  await populateRoomDetails(room);
 
   return room;
 };
@@ -348,6 +353,7 @@ export const cancelDuelRoom = async ({
   room.cancelledAt = new Date();
 
   await room.save();
+  await populateRoomDetails(room);
 
   return room;
 };
