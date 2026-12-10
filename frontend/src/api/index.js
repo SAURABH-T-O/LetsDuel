@@ -1,25 +1,86 @@
-import { getAuthToken } from '../utils/session';
+import {
+  clearAuthSession,
+  getAuthToken,
+  getRefreshToken,
+  updateAuthTokens,
+} from '../utils/session';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
+const SKIP_REFRESH_PATHS = new Set([
+  '/auth/login',
+  '/auth/signup',
+  '/auth/refresh',
+  '/auth/logout',
+]);
+
+let refreshPromise = null;
+
+export const refreshAccessToken = async () => {
+  if (refreshPromise) return refreshPromise;
+
+  refreshPromise = (async () => {
+    const refreshToken = getRefreshToken();
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(refreshToken ? { refreshToken } : {}),
+      });
+
+      if (!response.ok) {
+        clearAuthSession();
+        return false;
+      }
+
+      const payload = await response.json().catch(() => ({}));
+      const tokens = payload.data || payload;
+
+      if (!tokens.accessToken) {
+        clearAuthSession();
+        return false;
+      }
+
+      updateAuthTokens(tokens);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+
+  return refreshPromise;
+};
+
 const request = async (url, options = {}) => {
+  const { _retried = false, ...fetchOptions } = options;
   const token = getAuthToken();
   const headers = {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    ...(options.headers || {}),
+    ...(fetchOptions.headers || {}),
   };
 
   const response = await fetch(`${API_BASE_URL}${url}`, {
     credentials: 'include',
+    ...fetchOptions,
     headers,
-    ...options,
-    body: options.body
-      ? typeof options.body === 'string'
-        ? options.body
-        : JSON.stringify(options.body)
+    body: fetchOptions.body
+      ? typeof fetchOptions.body === 'string'
+        ? fetchOptions.body
+        : JSON.stringify(fetchOptions.body)
       : undefined,
   });
+
+  if (response.status === 401 && !_retried && !SKIP_REFRESH_PATHS.has(url)) {
+    const refreshed = await refreshAccessToken();
+    if (refreshed) {
+      return request(url, { ...options, _retried: true });
+    }
+  }
 
   const payload = await response.json().catch(() => ({}));
 

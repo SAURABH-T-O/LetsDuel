@@ -1,18 +1,31 @@
 ﻿import { io } from 'socket.io-client';
-import { getApiOrigin } from '../api';
+import { getApiOrigin, refreshAccessToken } from '../api';
 import { getAuthToken } from '../utils/session';
 
 export function connectDuelRoomSocket(roomCode, handlers = {}) {
+  let retriedRefresh = false;
+
   const socket = io(getApiOrigin(), {
     transports: ['websocket', 'polling'],
     withCredentials: true,
-    auth: { token: getAuthToken() },
+    auth: (cb) => cb({ token: getAuthToken() }),
   });
 
   const normalizedRoomCode = roomCode?.trim().toUpperCase();
 
   socket.on('connect', () => {
+    retriedRefresh = false;
     if (normalizedRoomCode) socket.emit('duel:join-room', normalizedRoomCode);
+  });
+
+  socket.on('connect_error', async (err) => {
+    if (!retriedRefresh && err?.message?.toLowerCase().includes('token')) {
+      retriedRefresh = true;
+      const refreshed = await refreshAccessToken();
+      if (refreshed) {
+        socket.connect();
+      }
+    }
   });
 
   socket.on('duel:room-updated', handlers.onRoomUpdated || (() => {}));

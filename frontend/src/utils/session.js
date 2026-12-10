@@ -16,6 +16,25 @@ export function getAuthToken() {
   return window.sessionStorage.getItem(ACCESS_TOKEN_KEY) || window.localStorage.getItem(ACCESS_TOKEN_KEY) || null;
 }
 
+export function getRefreshToken() {
+  return window.sessionStorage.getItem(REFRESH_TOKEN_KEY) || window.localStorage.getItem(REFRESH_TOKEN_KEY) || null;
+}
+
+export function updateAuthTokens({ accessToken, refreshToken } = {}) {
+  const useLocalStorage = Boolean(
+    window.localStorage.getItem(REFRESH_TOKEN_KEY) ||
+    window.localStorage.getItem(ACCESS_TOKEN_KEY),
+  );
+  const targetStorage = useLocalStorage ? window.localStorage : window.sessionStorage;
+
+  if (accessToken) {
+    targetStorage.setItem(ACCESS_TOKEN_KEY, accessToken);
+  }
+  if (refreshToken) {
+    targetStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
+  }
+}
+
 export function getAuthUser() {
   const raw = window.sessionStorage.getItem(USER_KEY) || window.localStorage.getItem(USER_KEY);
   if (!raw) return null;
