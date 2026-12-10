@@ -665,6 +665,20 @@ export function DuelRoomPage() {
     }
   };
 
+  const leaveRoom = async () => {
+    if (room?.status === 'waiting') {
+      setActionLoading(true);
+      try {
+        await duelApi.leaveRoom({ roomCode });
+      } catch {
+        // Still leave the page even if room was already cancelled/expired
+      } finally {
+        setActionLoading(false);
+      }
+    }
+    navigate('/');
+  };
+
   const syncProblem = async (problemId) => {
     setSyncingProblemId(problemId);
     setError('');
@@ -719,10 +733,12 @@ export function DuelRoomPage() {
         <section className="room-main-panel">
           <div className="room-status-bar">
             <div>
-              <span>{room.status === 'active' ? 'Contest Active' : 'Ready Status'}</span>
+              <span>{room.status === 'active' ? 'Contest Active' : room.status === 'cancelled' ? 'Cancelled' : 'Ready Status'}</span>
               <strong>
                 {room.winnerTeam
                   ? room.winnerTeam === 'DRAW' ? 'Contest ended in a draw' : `Team ${room.winnerTeam} won`
+                  : room.status === 'cancelled'
+                  ? 'This duel room has been cancelled'
                   : room.status === 'active'
                   ? 'Solve on Codeforces, then sync submissions'
                   : hasPlayersInEitherTeam
@@ -732,7 +748,7 @@ export function DuelRoomPage() {
             </div>
 
             <div className="room-action-row">
-              <SecondaryButton onClick={() => navigate('/')}>Leave Room</SecondaryButton>
+              <SecondaryButton type="button" disabled={actionLoading} onClick={leaveRoom}>Leave Room</SecondaryButton>
               <SecondaryButton onClick={() => setRulesOpen(true)}>Rules</SecondaryButton>
               {room.status === 'waiting' && (
                 <PrimaryButton type="button" loading={actionLoading} disabled={!canStartContest} onClick={startContest}>

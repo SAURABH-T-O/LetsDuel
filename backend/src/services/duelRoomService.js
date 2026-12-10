@@ -402,3 +402,39 @@ export const cancelDuelRoom = async ({
 
   return room;
 };
+
+export const leaveDuelRoom = async ({ roomCode, user }) => {
+  const room = await DuelRoom.findOne({
+    roomCode: roomCode.toUpperCase(),
+  });
+
+  if (!room) {
+    throw new AppError('Duel room not found', 404);
+  }
+
+  if (room.status !== ROOM_STATUSES.WAITING) {
+    await populateRoomDetails(room);
+    return room;
+  }
+
+  const beforeCount = room.participants.length;
+  room.participants = room.participants.filter(
+    (participant) => participant.user.toString() !== user._id.toString(),
+  );
+
+  if (room.participants.length !== beforeCount) {
+    if (room.creator.toString() === user._id.toString()) {
+      if (room.participants.length > 0) {
+        room.creator = room.participants[0].user;
+      } else {
+        room.status = ROOM_STATUSES.CANCELLED;
+        room.cancelledAt = new Date();
+      }
+    }
+
+    await room.save();
+  }
+
+  await populateRoomDetails(room);
+  return room;
+};

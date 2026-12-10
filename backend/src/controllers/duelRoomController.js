@@ -4,6 +4,7 @@ import {
   createDuelRoom,
   getRoomByCode,
   joinDuelRoom,
+  leaveDuelRoom,
   moveTeamSlot,
   startDuelRoom,
 } from '../services/duelRoomService.js';
@@ -82,6 +83,21 @@ export const cancelRoom = asyncHandler(async (req, res) => {
   });
 
   emitToDuelRoom(room.roomCode, 'duel:cancelled', { room });
+
+  res.status(200).json({
+    success: true,
+    data: { room },
+  });
+});
+
+export const leaveRoom = asyncHandler(async (req, res) => {
+  const room = await leaveDuelRoom({
+    roomCode: req.validated.params.roomCode,
+    user: req.user,
+  });
+
+  const event = room.status === 'cancelled' ? 'duel:cancelled' : 'duel:room-updated';
+  emitToDuelRoom(room.roomCode, event, { room });
 
   res.status(200).json({
     success: true,

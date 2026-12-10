@@ -4,6 +4,7 @@ import {
   createRoom,
   getRoom,
   joinRoom,
+  leaveRoom,
   moveTeam,
   startRoom,
 } from '../controllers/duelRoomController.js';
@@ -28,4 +29,5 @@ duelRoomRouter.patch(
   moveTeam,
 );
 duelRoomRouter.post('/:roomCode/start', validate(roomCodeParamSchema), startRoom);
+duelRoomRouter.post('/:roomCode/leave', validate(roomCodeParamSchema), leaveRoom);
 duelRoomRouter.post('/:roomCode/cancel', validate(roomCodeParamSchema), cancelRoom);
