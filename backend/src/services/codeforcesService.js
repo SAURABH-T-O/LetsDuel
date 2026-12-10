@@ -116,6 +116,7 @@ export const mapCodeforcesVerdictToStatus = (verdict) => {
 
   const normalizedVerdict = verdict.toUpperCase();
 
+  if (normalizedVerdict === 'TESTING') return SUBMISSION_STATUSES.RUNNING;
   if (normalizedVerdict === 'OK') return SUBMISSION_STATUSES.ACCEPTED;
   if (normalizedVerdict === 'COMPILATION_ERROR') return SUBMISSION_STATUSES.COMPILATION_ERROR;
   if (normalizedVerdict === 'TIME_LIMIT_EXCEEDED') return SUBMISSION_STATUSES.TIME_LIMIT_EXCEEDED;

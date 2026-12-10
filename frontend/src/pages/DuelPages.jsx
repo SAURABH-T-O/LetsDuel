@@ -83,6 +83,10 @@ export function CreateDuelRoomPage() {
       const room = response?.data?.room || response?.room || response;
       navigate(`/room/${room.roomCode}`, { state: { room } });
     } catch (err) {
+      if (!isAuthenticated()) {
+        navigate('/login', { replace: true, state: { returnTo: '/create-duel' } });
+        return;
+      }
       setError(err.message);
     } finally {
       setLoading(false);
@@ -198,6 +202,10 @@ export function JoinDuelRoomPage() {
         const data = await duelApi.fetchRoom(nextCode);
         setPreview(data.room || data.data?.room || data);
       } catch (err) {
+        if (!isAuthenticated()) {
+          navigate('/login', { replace: true, state: { returnTo: '/join-duel' } });
+          return;
+        }
         setError(err.message);
       }
     }
@@ -215,6 +223,10 @@ export function JoinDuelRoomPage() {
       const room = response?.data?.room || response?.room || response;
       navigate(`/room/${normalizedCode}`, { state: { room } });
     } catch (err) {
+      if (!isAuthenticated()) {
+        navigate('/login', { replace: true, state: { returnTo: '/join-duel' } });
+        return;
+      }
       setError(err.message);
     } finally {
       setLoading(false);
@@ -280,12 +292,37 @@ export function TeamLobby({ room, onMoveSlot }) {
   );
 }
 
-export function ActiveContestPanel({ room, onSyncProblem, syncingProblemId }) {
+export function TeamScoreboard({ room }) {
   const teamA = room.participants?.filter((player) => player.team === 'A') || [];
   const teamB = room.participants?.filter((player) => player.team === 'B') || [];
-  const currentProblem = room.problems?.find((item) => item.order === room.currentProblemOrder) || room.problems?.[0];
-  const visibleProblems = (room.problems || []).filter((item) => item.order <= (room.currentProblemOrder || 1));
   const teamScore = (team, fallback) => room[fallback] ?? team.reduce((sum, player) => sum + (player.score || 0), 0);
+
+  return (
+    <div className="leaderboard-panel">
+      <div className="leaderboard-head">
+        <span>Team</span>
+        <span>Players</span>
+        <span>Solved</span>
+        <span>Score</span>
+        <span>Penalty</span>
+        <span>Last AC</span>
+      </div>
+      {[['Team A', teamA], ['Team B', teamB]].map(([name, players]) => (
+        <div className="leaderboard-row" key={name}>
+          <strong>{name}</strong>
+          <span>{players.length}</span>
+          <span>{players.reduce((sum, p) => sum + (p.solvedCount || 0), 0)}</span>
+          <span>{teamScore(players, name === 'Team A' ? 'teamAScore' : 'teamBScore')}</span>
+          <span>{players.reduce((sum, p) => sum + ((p.wrongSubmissions || 0) * 10), 0)}</span>
+          <span>{players.some((p) => p.lastAcceptedAt) ? 'AC' : '--'}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function ActiveContestPanel({ room, onSyncProblem, syncingProblemId }) {
+  const visibleProblems = (room.problems || []).filter((item) => item.order <= (room.currentProblemOrder || 1));
   const problemClass = (item) => {
     if (!item.solvedByTeam) return item.order === room.currentProblemOrder ? 'current' : 'unsolved';
     return item.solvedByTeam === room.viewerTeam ? 'solved-by-team' : 'solved-by-opponent';
@@ -293,26 +330,7 @@ export function ActiveContestPanel({ room, onSyncProblem, syncingProblemId }) {
 
   return (
     <div className="active-contest-panel">
-      <div className="leaderboard-panel">
-        <div className="leaderboard-head">
-          <span>Team</span>
-          <span>Players</span>
-          <span>Solved</span>
-          <span>Score</span>
-          <span>Penalty</span>
-          <span>Last AC</span>
-        </div>
-        {[['Team A', teamA], ['Team B', teamB]].map(([name, players]) => (
-          <div className="leaderboard-row" key={name}>
-            <strong>{name}</strong>
-            <span>{players.length}</span>
-            <span>{players.reduce((sum, p) => sum + (p.solvedCount || 0), 0)}</span>
-            <span>{teamScore(players, name === 'Team A' ? 'teamAScore' : 'teamBScore')}</span>
-            <span>{players.reduce((sum, p) => sum + ((p.wrongSubmissions || 0) * 10), 0)}</span>
-            <span>{players.some((p) => p.lastAcceptedAt) ? 'AC' : '--'}</span>
-          </div>
-        ))}
-      </div>
+      <TeamScoreboard room={room} />
 
       <div className="gauntlet-panel duel-problem-history">
         {visibleProblems.map((item) => {
@@ -372,11 +390,12 @@ export function DuelResultsPanel({ room }) {
         <h2>{room.winnerTeam === 'DRAW' ? 'Draw' : `Team ${room.winnerTeam || '—'} Wins`}</h2>
         <p>The contest ended with {room.teamAScore || 0} points for Team A and {room.teamBScore || 0} points for Team B.</p>
       </div>
+      <TeamScoreboard room={room} />
       <div className="duel-results-grid">
         <div className="leaderboard-panel">
-          <div className="leaderboard-head"><span>Player</span><span>Team</span><span>Solved</span><span>Score</span></div>
+          <div className="leaderboard-head"><span>Player</span><span>Team</span><span>Solved</span><span>Score</span><span>Penalty</span><span>Last AC</span></div>
           {participants.map((player) => <div className="leaderboard-row" key={player.user || player.username}>
-            <strong>{player.username}</strong><span>Team {player.team}</span><span>{player.solvedCount || 0}</span><span>{player.score || 0}</span>
+            <strong>{player.username}</strong><span>Team {player.team}</span><span>{player.solvedCount || 0}</span><span>{player.score || 0}</span><span>{(player.wrongSubmissions || 0) * 10}</span><span>{player.lastAcceptedAt ? 'AC' : '--'}</span>
           </div>)}
         </div>
         <div className="duel-results-problems">
@@ -474,7 +493,12 @@ export function GauntletLobby({ room }) {
 export function RulesPanel({ mode }) {
   const modeRules = {
     'battle-royale': ['Everyone receives the same problem set.', 'Highest score wins.', 'Penalty breaks ties.'],
-    'team-duel': ['Players join Team A or Team B.', 'Uneven teams are allowed.', 'Team score decides the winner.'],
+    'team-duel': [
+      'Problems unlock one by one in order and award 50 × problem order points (50, 100, 150, ...).',
+      'Only the first team to get Accepted (OK) on the active problem wins its points and unlocks the next problem.',
+      'Each judged non-AC submission before the problem is solved deducts 10 points (+10 penalty); submissions still testing are not penalized.',
+      'Highest team score when all problems are solved or the timer ends wins (Draw if tied).',
+    ],
     'single-elimination': ['Valid counts only.', 'Winners advance.', 'Final winner is champion.'],
     'code-gauntlet': ['Strict 1v1.', 'Solve to unlock next problem.', 'Most solved wins.'],
   };
@@ -508,12 +532,21 @@ export function DuelRoomPage() {
   const [rulesOpen, setRulesOpen] = useState(false);
   const [error, setError] = useState('');
 
+  const handleAuthOrError = (err) => {
+    if (!isAuthenticated()) {
+      navigate('/login', { replace: true, state: { returnTo: `/room/${roomCode}` } });
+      return true;
+    }
+    setError(err.message);
+    return false;
+  };
+
   const refreshRoom = async () => {
     try {
       const response = await duelApi.fetchRoom(roomCode);
       setRoom(response.room || response.data?.room || response);
     } catch (err) {
-      setError(err.message);
+      handleAuthOrError(err);
     }
   };
 
@@ -536,7 +569,7 @@ export function DuelRoomPage() {
         setRoom(fetchedRoom);
         setCurrentUser(userData?.user || userData?.data?.user || null);
       } catch (err) {
-        if (mounted) setError(err.message);
+        if (mounted) handleAuthOrError(err);
       } finally {
         if (mounted) setLoading(false);
       }
@@ -611,7 +644,7 @@ export function DuelRoomPage() {
       const updatedRoom = response.room || response.data?.room || response;
       setRoom(updatedRoom);
     } catch (err) {
-      setError(err.message);
+      handleAuthOrError(err);
     } finally {
       setActionLoading(false);
     }
@@ -626,7 +659,7 @@ export function DuelRoomPage() {
       const updatedRoom = response.room || response.data?.room || response;
       setRoom(updatedRoom);
     } catch (err) {
-      setError(err.message);
+      handleAuthOrError(err);
     } finally {
       setActionLoading(false);
     }
@@ -643,7 +676,7 @@ export function DuelRoomPage() {
       const refreshed = await duelApi.fetchRoom(roomCode);
       setRoom(refreshed.room || refreshed.data?.room || refreshed);
     } catch (err) {
-      setError(err.message);
+      handleAuthOrError(err);
     } finally {
       setSyncingProblemId('');
     }

@@ -47,20 +47,26 @@ export const createDuelRoom = async ({ creator, mode, settings }) => {
   return room;
 };
 
+export const populateRoomDetails = (room) =>
+  room.populate([
+    { path: 'creator', select: 'username codeforcesHandle' },
+    { path: 'problems.problem' },
+  ]);
+
+const finalizingRooms = new Map();
+
 export const getRoomByCode = async (roomCode) => {
-  const room = await DuelRoom.findOne({
-    roomCode: roomCode.toUpperCase(),
+  const normalizedCode = roomCode.toUpperCase();
+  let room = await DuelRoom.findOne({
+    roomCode: normalizedCode,
   });
 
   if (!room) {
     throw new AppError('Duel room not found', 404);
   }
 
-  await finalizeExpiredDuelRoom(room);
-
-  await room
-    .populate('creator', 'username codeforcesHandle')
-    .populate('problems.problem');
+  room = await finalizeExpiredDuelRoom(room);
+  await populateRoomDetails(room);
 
   return room;
 };
@@ -74,12 +80,37 @@ export const finalizeExpiredDuelRoom = async (room) => {
     return room;
   }
 
-  room.status = ROOM_STATUSES.COMPLETED;
-  room.completedAt = room.endsAt;
-  room.winnerTeam = room.teamAScore === room.teamBScore
-    ? 'DRAW'
-    : room.teamAScore > room.teamBScore ? 'A' : 'B';
-  await room.save();
+  if (finalizingRooms.has(room.roomCode)) {
+    await finalizingRooms.get(room.roomCode);
+    const refreshed = await DuelRoom.findById(room._id);
+    if (refreshed) {
+      room.set(refreshed.toObject());
+    }
+    return room;
+  }
+
+  const finalizePromise = (async () => {
+    try {
+      const { syncRoomSubmissionsBeforeFinalize } = await import('./submissionService.js');
+      await syncRoomSubmissionsBeforeFinalize(room);
+    } catch {
+      // Do not block contest completion if Codeforces is temporarily unreachable
+    }
+
+    if (room.status === ROOM_STATUSES.ACTIVE) {
+      room.status = ROOM_STATUSES.COMPLETED;
+      room.completedAt = room.endsAt;
+      room.winnerTeam = room.teamAScore === room.teamBScore
+        ? 'DRAW'
+        : room.teamAScore > room.teamBScore ? 'A' : 'B';
+      await room.save();
+    }
+  })().finally(() => {
+    finalizingRooms.delete(room.roomCode);
+  });
+
+  finalizingRooms.set(room.roomCode, finalizePromise);
+  await finalizePromise;
   return room;
 };
 
@@ -267,11 +298,7 @@ export const startDuelRoom = async ({ roomCode, user }) => {
   );
 
   await room.save();
-
-  await room.populate([
-    { path: 'creator', select: 'username codeforcesHandle' },
-    { path: 'problems.problem' },
-  ]);
+  await populateRoomDetails(room);
 
   return room;
 };

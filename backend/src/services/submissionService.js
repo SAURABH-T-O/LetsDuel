@@ -14,7 +14,7 @@ import {
   mapCodeforcesVerdictToStatus,
 } from './codeforcesService.js';
 import { AppError } from '../utils/AppError.js';
-import { finalizeExpiredDuelRoom } from './duelRoomService.js';
+import { finalizeExpiredDuelRoom, populateRoomDetails } from './duelRoomService.js';
 
 const DEFAULT_SUBMISSION_FETCH_COUNT = 100;
 const WRONG_SUBMISSION_PENALTY = 10;
@@ -163,6 +163,36 @@ const syncParticipantSubmissions = async ({
   return syncedSubmissions;
 };
 
+const syncParticipantsSubmissionsForProblem = async ({
+  room,
+  problem,
+  participants,
+  count = DEFAULT_SUBMISSION_FETCH_COUNT,
+}) => {
+  const syncedSubmissions = [];
+
+  for (const participant of participants) {
+    const relevantSubmissions = await getRelevantCodeforcesSubmissions({
+      handle: participant.codeforcesHandle,
+      problem,
+      room,
+      count,
+    });
+
+    const participantSynced = await syncParticipantSubmissions({
+      room,
+      userId: participant.user,
+      codeforcesHandle: participant.codeforcesHandle,
+      problem,
+      relevantSubmissions,
+    });
+
+    syncedSubmissions.push(...participantSynced);
+  }
+
+  return syncedSubmissions;
+};
+
 const getProblemWinner = async ({ room, problem }) => {
   const acceptedSubmissions = await Submission.find({
     room: room._id,
@@ -184,15 +214,13 @@ const applySubmissionScoring = async ({
     problem,
   });
 
-  const allSubmissions = syncedSubmissions
-    .filter((item) => item.created)
-    .sort(
-      (a, b) =>
-        new Date(a.submission.submittedAt).getTime() -
-        new Date(b.submission.submittedAt).getTime(),
-    );
+  const allSubmissions = [...syncedSubmissions].sort(
+    (a, b) =>
+      new Date(a.submission.submittedAt).getTime() -
+      new Date(b.submission.submittedAt).getTime(),
+  );
 
-  if (!allSubmissions.length) {
+  if (!allSubmissions.length && !(firstAcceptedSubmission && !roomProblem.solvedByTeam)) {
     return {
       pointsAwarded: 0,
       penaltyApplied: 0,
@@ -241,6 +269,7 @@ const applySubmissionScoring = async ({
 
     if (
       submission.status !== SUBMISSION_STATUSES.ACCEPTED &&
+      submission.status !== SUBMISSION_STATUSES.RUNNING &&
       submission.penaltyApplied === 0
     ) {
       participant.score -= WRONG_SUBMISSION_PENALTY;
@@ -256,7 +285,7 @@ const applySubmissionScoring = async ({
     }
   }
 
-  if (firstAcceptedSubmission) {
+  if (firstAcceptedSubmission && !roomProblem.solvedByTeam) {
     const winner = getParticipant(room, firstAcceptedSubmission.user);
     if (winner) {
       roomProblem.solvedByTeam = winner.team;
@@ -288,6 +317,41 @@ const applySubmissionScoring = async ({
   };
 };
 
+export const syncRoomSubmissionsBeforeFinalize = async (room) => {
+  const roomProblem = room.problems.find(
+    (item) => item.order === room.currentProblemOrder && !item.solvedByTeam,
+  );
+
+  if (!roomProblem) return room;
+
+  const problem = await Problem.findById(roomProblem.problem);
+  if (!problem) return room;
+
+  const syncedSubmissions = [];
+  for (const participant of room.participants) {
+    try {
+      const participantSynced = await syncParticipantsSubmissionsForProblem({
+        room,
+        problem,
+        participants: [participant],
+        count: DEFAULT_SUBMISSION_FETCH_COUNT,
+      });
+      syncedSubmissions.push(...participantSynced);
+    } catch {
+      // Continue syncing remaining participants even if one handle fails
+    }
+  }
+
+  await applySubmissionScoring({
+    room,
+    problem,
+    roomProblem,
+    syncedSubmissions,
+  });
+
+  return room;
+};
+
 export const syncCodeforcesSubmissionsForProblem = async ({
   roomCode,
   user,
@@ -302,9 +366,30 @@ export const syncCodeforcesSubmissionsForProblem = async ({
     throw new AppError('Duel room not found', 404);
   }
 
+  const wasActive = room.status === ROOM_STATUSES.ACTIVE;
   await finalizeExpiredDuelRoom(room);
 
   if (room.status !== ROOM_STATUSES.ACTIVE) {
+    if (wasActive && room.status === ROOM_STATUSES.COMPLETED) {
+      await populateRoomDetails(room);
+      return {
+        room,
+        problem: null,
+        submissions: [],
+        latestAcceptedSubmission: null,
+        result: {
+          accepted: false,
+          acceptedAt: null,
+          pointsAwarded: 0,
+          penaltyApplied: 0,
+          roomCompleted: true,
+          alreadySolved: false,
+          locked: true,
+          winnerUserId: null,
+        },
+      };
+    }
+
     throw new AppError('Room is not active', 400);
   }
 
@@ -360,6 +445,8 @@ export const syncCodeforcesSubmissionsForProblem = async ({
       relevantSubmissions,
     });
 
+    await populateRoomDetails(room);
+
     return {
       room,
       problem,
@@ -384,55 +471,24 @@ export const syncCodeforcesSubmissionsForProblem = async ({
     };
   }
 
-  const relevantSubmissions =
-    await getRelevantCodeforcesSubmissions({
-      handle: participant.codeforcesHandle,
-      problem,
-      room,
-      count,
-    });
-
-  const syncedSubmissions = await syncParticipantSubmissions({
-    room,
-    userId: user._id,
-    codeforcesHandle: participant.codeforcesHandle,
-    problem,
-    relevantSubmissions,
-  });
-
-  if (
+  const targetParticipants =
     room.mode !== GAME_MODES.BATTLE_ROYALE &&
     room.mode !== GAME_MODES.CODE_GAUNTLET
-  ) {
-    for (const otherParticipant of room.participants) {
-      if (
-        otherParticipant.user.toString() ===
-        user._id.toString()
-      ) {
-        continue;
-      }
+      ? [
+          participant,
+          ...room.participants.filter(
+            (otherParticipant) =>
+              otherParticipant.user.toString() !== user._id.toString(),
+          ),
+        ]
+      : [participant];
 
-      const otherSubmissions =
-        await getRelevantCodeforcesSubmissions({
-          handle: otherParticipant.codeforcesHandle,
-          problem,
-          room,
-          count,
-        });
-
-      const otherSyncedSubmissions =
-        await syncParticipantSubmissions({
-          room,
-          userId: otherParticipant.user,
-          codeforcesHandle:
-            otherParticipant.codeforcesHandle,
-          problem,
-          relevantSubmissions: otherSubmissions,
-        });
-
-      syncedSubmissions.push(...otherSyncedSubmissions);
-    }
-  }
+  const syncedSubmissions = await syncParticipantsSubmissionsForProblem({
+    room,
+    problem,
+    participants: targetParticipants,
+    count,
+  });
 
   const scoringResult = await applySubmissionScoring({
     room,
@@ -446,6 +502,8 @@ export const syncCodeforcesSubmissionsForProblem = async ({
       room,
       problem,
     });
+
+  await populateRoomDetails(room);
 
   return {
     room,
