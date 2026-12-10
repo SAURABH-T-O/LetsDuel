@@ -321,7 +321,7 @@ export function TeamScoreboard({ room }) {
   );
 }
 
-export function ActiveContestPanel({ room, onSyncProblem, syncingProblemId }) {
+export function ActiveContestPanel({ room }) {
   const visibleProblems = (room.problems || []).filter((item) => item.order <= (room.currentProblemOrder || 1));
   const problemClass = (item) => {
     if (!item.solvedByTeam) return item.order === room.currentProblemOrder ? 'current' : 'unsolved';
@@ -331,6 +331,7 @@ export function ActiveContestPanel({ room, onSyncProblem, syncingProblemId }) {
   return (
     <div className="active-contest-panel">
       <TeamScoreboard room={room} />
+      <div className="room-tip">Submissions sync automatically from Codeforces every few seconds.</div>
 
       <div className="gauntlet-panel duel-problem-history">
         {visibleProblems.map((item) => {
@@ -344,7 +345,6 @@ export function ActiveContestPanel({ room, onSyncProblem, syncingProblemId }) {
               <p>{problem.contestId}{problem.index} · {completed ? `Team ${item.solvedByTeam} solved` : 'Unsolved'}</p>
               {isCurrent && <div className="room-action-row">
                 <SecondaryButton onClick={() => window.open(problem.url, '_blank', 'noopener,noreferrer')}>Open Codeforces</SecondaryButton>
-                <PrimaryButton loading={syncingProblemId === problem._id} onClick={() => onSyncProblem(problem._id)}>Check Submissions</PrimaryButton>
               </div>}
             </article>
           );
@@ -528,7 +528,6 @@ export function DuelRoomPage() {
   const [currentUser, setCurrentUser] = useState(null);
   const [loading, setLoading] = useState(!location.state?.room);
   const [actionLoading, setActionLoading] = useState(false);
-  const [syncingProblemId, setSyncingProblemId] = useState('');
   const [rulesOpen, setRulesOpen] = useState(false);
   const [error, setError] = useState('');
 
@@ -679,23 +678,6 @@ export function DuelRoomPage() {
     navigate('/');
   };
 
-  const syncProblem = async (problemId) => {
-    setSyncingProblemId(problemId);
-    setError('');
-
-    try {
-      const response = await duelApi.syncProblemSubmissions({ roomCode, problemId });
-      const updatedRoom = response?.room || response?.data?.room;
-      if (updatedRoom) setRoom((current) => ({ ...current, ...updatedRoom }));
-      const refreshed = await duelApi.fetchRoom(roomCode);
-      setRoom(refreshed.room || refreshed.data?.room || refreshed);
-    } catch (err) {
-      handleAuthOrError(err);
-    } finally {
-      setSyncingProblemId('');
-    }
-  };
-
   if (loading) {
     return <DuelPageShell eyebrow="DUEL LOBBY" title="Loading Room" subtitle="Fetching the latest room state..." />;
   }
@@ -740,7 +722,7 @@ export function DuelRoomPage() {
                   : room.status === 'cancelled'
                   ? 'This duel room has been cancelled'
                   : room.status === 'active'
-                  ? 'Solve on Codeforces, then sync submissions'
+                  ? 'Solve on Codeforces — submissions sync automatically'
                   : hasPlayersInEitherTeam
                   ? 'Ready to start contest'
                   : 'Waiting for players to join'}
@@ -763,7 +745,7 @@ export function DuelRoomPage() {
           {room.status === 'active' ? (
             <>
               <div className="room-inline-timer"><span>TIME REMAINING</span><DuelCountdown endsAt={room.endsAt} onExpire={refreshRoom} /></div>
-              <ActiveContestPanel room={{ ...room, viewerTeam: currentParticipant?.team }} onSyncProblem={syncProblem} syncingProblemId={syncingProblemId} />
+              <ActiveContestPanel room={{ ...room, viewerTeam: currentParticipant?.team }} />
             </>
           ) : room.status === 'completed' ? (
             <DuelResultsPanel room={room} />

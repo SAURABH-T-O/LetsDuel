@@ -1,4 +1,7 @@
-import { syncCodeforcesSubmissionsForProblem } from '../services/submissionService.js';
+import {
+  buildRoomSyncPayload,
+  syncCodeforcesSubmissionsForProblem,
+} from '../services/submissionService.js';
 import { Submission } from '../models/Submission.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { emitToDuelRoom } from '../socket/index.js';
@@ -15,18 +18,7 @@ export const syncCodeforcesProblemSubmissions = asyncHandler(async (req, res) =>
     problem: syncResult.problem,
     submissions: syncResult.submissions,
     result: syncResult.result,
-    room: {
-      id: syncResult.room._id,
-      roomCode: syncResult.room.roomCode,
-      status: syncResult.room.status,
-      participants: syncResult.room.participants,
-      problems: syncResult.room.problems,
-      winnerTeam: syncResult.room.winnerTeam,
-      currentProblemOrder: syncResult.room.currentProblemOrder,
-      teamAScore: syncResult.room.teamAScore,
-      teamBScore: syncResult.room.teamBScore,
-      completedAt: syncResult.room.completedAt,
-    },
+    room: buildRoomSyncPayload(syncResult.room),
   });
 
   res.status(200).json({

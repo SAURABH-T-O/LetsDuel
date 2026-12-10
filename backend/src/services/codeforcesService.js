@@ -4,6 +4,23 @@ import { SUBMISSION_STATUSES } from '../constants/gameModes.js';
 import { AppError } from '../utils/AppError.js';
 
 const CODEFORCES_API_BASE = 'https://codeforces.com/api';
+const MIN_CODEFORCES_INTERVAL_MS = 2050;
+let codeforcesQueue = Promise.resolve();
+let lastCodeforcesCallAt = 0;
+
+const scheduleCodeforcesCall = (fn) => {
+  const run = codeforcesQueue.then(async () => {
+    const elapsed = Date.now() - lastCodeforcesCallAt;
+    if (elapsed < MIN_CODEFORCES_INTERVAL_MS) {
+      await new Promise((resolve) => setTimeout(resolve, MIN_CODEFORCES_INTERVAL_MS - elapsed));
+    }
+    lastCodeforcesCallAt = Date.now();
+    return fn();
+  });
+
+  codeforcesQueue = run.catch(() => {});
+  return run;
+};
 
 const hasCodeforcesCredentials = () => {
   return Boolean(env.codeforces.apiKey && env.codeforces.apiSecret);
@@ -54,12 +71,14 @@ const safeFetchJson = async (methodName, params = {}) => {
   let response;
 
   try {
-    response = await fetch(url, {
-      headers: {
-        accept: 'application/json',
-        'user-agent': 'LetsDuelBackend/1.0',
-      },
-    });
+    response = await scheduleCodeforcesCall(() =>
+      fetch(url, {
+        headers: {
+          accept: 'application/json',
+          'user-agent': 'LetsDuelBackend/1.0',
+        },
+      }),
+    );
   } catch {
     throw new AppError('Unable to reach Codeforces right now', 502);
   }
@@ -172,8 +191,15 @@ export const verifyCodeforcesCompilationErrorToken = async ({ handle, token }) =
   };
 };
 
-export const getCodeforcesUserSubmissions = async ({ handle, from = 1, count = 100 }) => {
-  await ensureCodeforcesHandleExists(handle);
+export const getCodeforcesUserSubmissions = async ({
+  handle,
+  from = 1,
+  count = 100,
+  verifyHandle = true,
+}) => {
+  if (verifyHandle) {
+    await ensureCodeforcesHandleExists(handle);
+  }
 
   return safeFetchJson('user.status', {
     handle,

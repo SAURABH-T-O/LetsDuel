@@ -14,6 +14,7 @@ import {
   mapCodeforcesVerdictToStatus,
 } from './codeforcesService.js';
 import { AppError } from '../utils/AppError.js';
+import { emitToDuelRoom } from '../socket/index.js';
 import {
   finalizeExpiredDuelRoom,
   populateRoomDetails,
@@ -21,7 +22,38 @@ import {
 } from './duelRoomService.js';
 
 const DEFAULT_SUBMISSION_FETCH_COUNT = 100;
+const AUTO_SYNC_FETCH_COUNT = 50;
+const AUTO_SYNC_INTERVAL_MS = 4000;
 const WRONG_SUBMISSION_PENALTY = 10;
+
+const syncingRoomLocks = new Map();
+
+const withRoomSyncLock = async (roomCode, task) => {
+  const key = roomCode.toUpperCase();
+  const previous = syncingRoomLocks.get(key) || Promise.resolve();
+  const next = previous.catch(() => {}).then(task);
+  syncingRoomLocks.set(key, next);
+  try {
+    return await next;
+  } finally {
+    if (syncingRoomLocks.get(key) === next) {
+      syncingRoomLocks.delete(key);
+    }
+  }
+};
+
+export const buildRoomSyncPayload = (room) => ({
+  id: room._id,
+  roomCode: room.roomCode,
+  status: room.status,
+  participants: room.participants,
+  problems: room.problems,
+  winnerTeam: room.winnerTeam,
+  currentProblemOrder: room.currentProblemOrder,
+  teamAScore: room.teamAScore,
+  teamBScore: room.teamBScore,
+  completedAt: room.completedAt,
+});
 
 const getParticipant = (room, userId) => {
   return room.participants.find(
@@ -123,6 +155,7 @@ const getRelevantCodeforcesSubmissions = async ({
     handle,
     from: 1,
     count,
+    verifyHandle: false,
   });
 
   return codeforcesSubmissions
@@ -319,7 +352,10 @@ const applySubmissionScoring = async ({
   };
 };
 
-export const syncRoomSubmissionsBeforeFinalize = async (room) => {
+export const syncRoomSubmissionsBeforeFinalize = async (
+  room,
+  { count = DEFAULT_SUBMISSION_FETCH_COUNT } = {},
+) => {
   const roomProblem = room.problems.find(
     (item) => item.order === room.currentProblemOrder && !item.solvedByTeam,
   );
@@ -336,7 +372,7 @@ export const syncRoomSubmissionsBeforeFinalize = async (room) => {
         room,
         problem,
         participants: [participant],
-        count: DEFAULT_SUBMISSION_FETCH_COUNT,
+        count,
       });
       syncedSubmissions.push(...participantSynced);
     } catch {
@@ -354,15 +390,97 @@ export const syncRoomSubmissionsBeforeFinalize = async (room) => {
   return room;
 };
 
-export const syncCodeforcesSubmissionsForProblem = async ({
+const roomSyncSnapshot = (room) =>
+  JSON.stringify({
+    status: room.status,
+    currentProblemOrder: room.currentProblemOrder,
+    teamAScore: room.teamAScore,
+    teamBScore: room.teamBScore,
+    winnerTeam: room.winnerTeam,
+    participants: (room.participants || []).map((participant) => [
+      participant.score,
+      participant.solvedCount,
+      participant.wrongSubmissions,
+    ]),
+  });
+
+let autoSyncTimer = null;
+let autoSyncStopped = true;
+let autoSyncRunning = false;
+
+const runActiveDuelSyncPass = async () => {
+  if (autoSyncRunning || autoSyncStopped) return;
+  autoSyncRunning = true;
+
+  try {
+    const activeRooms = await DuelRoom.find({ status: ROOM_STATUSES.ACTIVE }).select(
+      '_id roomCode',
+    );
+
+    for (const activeRoom of activeRooms) {
+      if (autoSyncStopped) break;
+
+      try {
+        await withRoomSyncLock(activeRoom.roomCode, async () => {
+          const room = await DuelRoom.findById(activeRoom._id);
+          if (!room || room.status !== ROOM_STATUSES.ACTIVE) return;
+
+          const before = roomSyncSnapshot(room);
+
+          if (room.endsAt && new Date(room.endsAt).getTime() <= Date.now()) {
+            await finalizeExpiredDuelRoom(room);
+          } else {
+            await syncRoomSubmissionsBeforeFinalize(room, {
+              count: AUTO_SYNC_FETCH_COUNT,
+            });
+          }
+
+          if (roomSyncSnapshot(room) !== before) {
+            await populateRoomDetails(room);
+            emitToDuelRoom(room.roomCode, 'submission:synced', {
+              room: buildRoomSyncPayload(room),
+            });
+          }
+        });
+      } catch (error) {
+        console.warn(`[AutoSync] Failed syncing room ${activeRoom.roomCode}:`, error.message);
+      }
+    }
+  } catch (error) {
+    console.warn('[AutoSync] Failed listing active rooms:', error.message);
+  } finally {
+    autoSyncRunning = false;
+    if (!autoSyncStopped) {
+      autoSyncTimer = setTimeout(runActiveDuelSyncPass, AUTO_SYNC_INTERVAL_MS);
+    }
+  }
+};
+
+export const startActiveDuelSyncLoop = () => {
+  if (!autoSyncStopped) return;
+  autoSyncStopped = false;
+  autoSyncTimer = setTimeout(runActiveDuelSyncPass, AUTO_SYNC_INTERVAL_MS);
+  console.log('[AutoSync] Active duel Codeforces sync loop started.');
+};
+
+export const stopActiveDuelSyncLoop = () => {
+  autoSyncStopped = true;
+  if (autoSyncTimer) {
+    clearTimeout(autoSyncTimer);
+    autoSyncTimer = null;
+  }
+};
+
+export const syncCodeforcesSubmissionsForProblem = ({
   roomCode,
   user,
   problemId,
   count = DEFAULT_SUBMISSION_FETCH_COUNT,
-}) => {
-  const room = await DuelRoom.findOne({
-    roomCode: roomCode.toUpperCase(),
-  });
+}) =>
+  withRoomSyncLock(roomCode, async () => {
+    const room = await DuelRoom.findOne({
+      roomCode: roomCode.toUpperCase(),
+    });
 
   if (!room) {
     throw new AppError('Duel room not found', 404);
@@ -528,4 +646,4 @@ export const syncCodeforcesSubmissionsForProblem = async ({
       winnerUserId: scoringResult.winnerUserId,
     },
   };
-};
+  });
