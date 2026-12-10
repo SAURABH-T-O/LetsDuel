@@ -158,9 +158,24 @@ export const joinDuelRoom = async ({ roomCode, user }) => {
   participant.team =
     teamACount <= teamBCount ? 'A' : 'B';
 
-  participant.slot = room.participants.filter(
-    (item) => item.team === participant.team,
-  ).length;
+  const usedSlots = new Set(
+    room.participants
+      .filter(
+        (item) =>
+          item.team === participant.team && Number.isInteger(item.slot),
+      )
+      .map((item) => item.slot),
+  );
+
+  const openSlot = Array.from({ length: 8 }, (_, index) => index).find(
+    (slotIndex) => !usedSlots.has(slotIndex),
+  );
+
+  if (openSlot === undefined) {
+    throw new AppError('Selected team has no open slots', 400);
+  }
+
+  participant.slot = openSlot;
 
   room.participants.push(participant);
 
