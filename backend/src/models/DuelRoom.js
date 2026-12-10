@@ -103,6 +103,10 @@ const roomSettingsSchema = new mongoose.Schema(
       required: true,
       min: 800,
     },
+    tags: {
+      type: [String],
+      default: [],
+    },
     durationMinutes: {
       type: Number,
       required: true,

@@ -137,4 +137,8 @@ export const duelApi = {
     }),
 };
 
+export const problemApi = {
+  listTags: () => request('/problems/tags'),
+};
+
 export const getApiOrigin = () => API_BASE_URL.replace(/\/api\/?$/, '');

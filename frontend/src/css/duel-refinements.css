@@ -530,3 +530,14 @@
     width: 245px;
   }
 }
+
+.duel-select {
+  padding: 0 16px;
+  background-color: #121216;
+  cursor: pointer;
+}
+
+.duel-select option {
+  background-color: #121216;
+  color: #ffffff;
+}

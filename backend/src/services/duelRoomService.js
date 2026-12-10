@@ -14,6 +14,9 @@ const buildSettings = (settings) => ({
   questionCount: settings.questionCount,
   difficultyMin: settings.difficultyMin,
   difficultyMax: settings.difficultyMax,
+  tags: (settings.tags || [])
+    .map((tag) => String(tag).trim().toLowerCase())
+    .filter((tag) => tag && tag !== 'all'),
   durationMinutes: settings.durationMinutes,
   onlyUnsolved: settings.onlyUnsolved ?? true,
 });

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { duelRoomModes } from '../data/appData';
-import { authApi, duelApi } from '../api';
+import { authApi, duelApi, problemApi } from '../api';
 import { connectDuelRoomSocket } from '../realtime/socket';
 import { isAuthenticated } from '../utils/session';
 import {
@@ -35,15 +35,37 @@ export function ChoicePill({ active, children, onClick }) {
   );
 }
 
+const FALLBACK_TOPICS = [
+  'binary search',
+  'bitmasks',
+  'brute force',
+  'combinatorics',
+  'constructive algorithms',
+  'data structures',
+  'dfs and similar',
+  'dp',
+  'graphs',
+  'greedy',
+  'implementation',
+  'math',
+  'number theory',
+  'sortings',
+  'strings',
+  'trees',
+  'two pointers',
+];
+
 export function CreateDuelRoomPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const prefill = location.state?.settings;
   const [step, setStep] = useState(1);
+  const [availableTags, setAvailableTags] = useState(FALLBACK_TOPICS);
   const [settings, setSettings] = useState({
     questionCount: prefill?.questionCount ?? 5,
     difficultyMin: prefill?.difficultyMin ?? 800,
     difficultyMax: prefill?.difficultyMax ?? 1400,
+    tags: prefill?.tags ?? [],
     bracketSize: prefill?.bracketSize ?? 8,
     onlyUnsolved: prefill?.onlyUnsolved ?? true,
     durationMinutes: prefill?.durationMinutes ?? 30,
@@ -55,6 +77,24 @@ export function CreateDuelRoomPage() {
   useEffect(() => {
     if (!isAuthenticated()) navigate('/login', { replace: true, state: { returnTo: '/create-duel' } });
   }, [navigate]);
+
+  useEffect(() => {
+    let mounted = true;
+    problemApi
+      .listTags()
+      .then((res) => {
+        const fetched = res?.data?.tags || res?.tags;
+        if (mounted && Array.isArray(fetched) && fetched.length > 0) {
+          setAvailableTags(fetched);
+        }
+      })
+      .catch(() => {
+        // Keep fallback topics
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const createRoom = async () => {
     const questionCount = Number(settings.questionCount);
@@ -76,6 +116,7 @@ export function CreateDuelRoomPage() {
           questionCount,
           difficultyMin,
           difficultyMax,
+          tags: settings.tags,
           durationMinutes,
           onlyUnsolved: settings.onlyUnsolved,
           bracketSize: mode === 'single-elimination' ? Number(settings.bracketSize) : undefined,
@@ -125,6 +166,27 @@ export function CreateDuelRoomPage() {
                   <input className="duel-custom-input" type="number" min="800" max="3500" step="100" value={settings.difficultyMin} onChange={(e) => setSettings({ ...settings, difficultyMin: e.target.value })} />
                   <input className="duel-custom-input" type="number" min="800" max="3500" step="100" value={settings.difficultyMax} onChange={(e) => setSettings({ ...settings, difficultyMax: e.target.value })} />
                 </div>
+              </div>
+
+              <div className="config-group">
+                <h3>Topic / Tag</h3>
+                <select
+                  className="duel-custom-input duel-select"
+                  value={settings.tags[0] || 'all'}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      tags: e.target.value === 'all' ? [] : [e.target.value],
+                    })
+                  }
+                >
+                  <option value="all">All</option>
+                  {availableTags.map((tag) => (
+                    <option key={tag} value={tag}>
+                      {tag}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <label className="duel-checkbox">
@@ -819,6 +881,7 @@ export function DuelRoomPage() {
           <RoomMetaCard label="Duration" value={`${room.settings?.durationMinutes} min`} />
           <RoomMetaCard label="Questions" value={room.settings?.questionCount} />
           <RoomMetaCard label="Difficulty" value={`${room.settings?.difficultyMin}-${room.settings?.difficultyMax}`} />
+          <RoomMetaCard label="Topic" value={room.settings?.tags?.length ? room.settings.tags.join(', ') : 'All'} />
         </aside>
 
         <section className="room-main-panel">

@@ -17,6 +17,7 @@ export const selectProblemsForRoom = async ({
   questionCount,
   difficultyMin,
   difficultyMax,
+  tags = [],
   onlyUnsolved = true,
   participants = [],
 }) => {
@@ -38,10 +39,20 @@ export const selectProblemsForRoom = async ({
     }
   }
 
-  const candidates = await Problem.find({
+  const normalizedTags = (tags || [])
+    .map((tag) => String(tag).trim().toLowerCase())
+    .filter((tag) => tag && tag !== 'all');
+
+  const query = {
     isActive: true,
     rating: { $gte: difficultyMin, $lte: difficultyMax },
-  }).lean();
+  };
+
+  if (normalizedTags.length > 0) {
+    query.tags = { $in: normalizedTags };
+  }
+
+  const candidates = await Problem.find(query).lean();
 
   const problems = shuffle(candidates.filter((problem) => !solvedKeys.has(problemKey(problem))));
 

@@ -20,6 +20,16 @@ export const importProblems = asyncHandler(async (req, res) => {
   });
 });
 
+export const listProblemTags = asyncHandler(async (_req, res) => {
+  const tags = await Problem.distinct('tags', { isActive: true });
+  const sortedTags = tags.filter(Boolean).sort((a, b) => a.localeCompare(b));
+
+  res.status(200).json({
+    success: true,
+    data: { tags: sortedTags },
+  });
+});
+
 export const listProblems = asyncHandler(async (req, res) => {
   const { ratingMin, ratingMax, tag, limit = 50 } = req.validated.query;
 
