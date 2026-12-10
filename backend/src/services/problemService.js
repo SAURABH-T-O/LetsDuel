@@ -52,7 +52,11 @@ export const selectProblemsForRoom = async ({
     );
   }
 
-  return problems.slice(0, questionCount).map((problem, index) => ({
+  const selectedProblems = problems
+    .slice(0, questionCount)
+    .sort((a, b) => a.rating - b.rating);
+
+  return selectedProblems.map((problem, index) => ({
     problem: problem._id,
     order: index + 1,
     points: (index + 1) * 50,
