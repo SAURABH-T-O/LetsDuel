@@ -321,7 +321,7 @@ export function TeamScoreboard({ room }) {
   );
 }
 
-export function ActiveContestPanel({ room }) {
+export function ActiveContestPanel({ room, onSyncProblem, syncingProblemId, syncCooldown, syncMessage }) {
   const visibleProblems = (room.problems || []).filter((item) => item.order <= (room.currentProblemOrder || 1));
   const problemClass = (item) => {
     if (!item.solvedByTeam) return item.order === room.currentProblemOrder ? 'current' : 'unsolved';
@@ -331,7 +331,7 @@ export function ActiveContestPanel({ room }) {
   return (
     <div className="active-contest-panel">
       <TeamScoreboard room={room} />
-      <div className="room-tip">Submissions sync automatically from Codeforces every few seconds.</div>
+      {syncMessage && <div className="room-tip">{syncMessage}</div>}
 
       <div className="gauntlet-panel duel-problem-history">
         {visibleProblems.map((item) => {
@@ -345,6 +345,13 @@ export function ActiveContestPanel({ room }) {
               <p>{problem.contestId}{problem.index} · {completed ? `Team ${item.solvedByTeam} solved` : 'Unsolved'}</p>
               {isCurrent && <div className="room-action-row">
                 <SecondaryButton onClick={() => window.open(problem.url, '_blank', 'noopener,noreferrer')}>Open Codeforces</SecondaryButton>
+                <PrimaryButton
+                  loading={syncingProblemId === problem._id}
+                  disabled={syncCooldown > 0}
+                  onClick={() => onSyncProblem(problem._id)}
+                >
+                  {syncCooldown > 0 ? `Check Submissions (${syncCooldown}s)` : 'Check Submissions'}
+                </PrimaryButton>
               </div>}
             </article>
           );
@@ -528,6 +535,9 @@ export function DuelRoomPage() {
   const [currentUser, setCurrentUser] = useState(null);
   const [loading, setLoading] = useState(!location.state?.room);
   const [actionLoading, setActionLoading] = useState(false);
+  const [syncingProblemId, setSyncingProblemId] = useState('');
+  const [syncCooldown, setSyncCooldown] = useState(0);
+  const [syncMessage, setSyncMessage] = useState('');
   const [rulesOpen, setRulesOpen] = useState(false);
   const [error, setError] = useState('');
 
@@ -585,6 +595,12 @@ export function DuelRoomPage() {
   }, [room?.status, roomCode]);
 
   useEffect(() => {
+    if (syncCooldown <= 0) return undefined;
+    const timer = window.setTimeout(() => setSyncCooldown((prev) => Math.max(0, prev - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [syncCooldown]);
+
+  useEffect(() => {
     if (!roomCode) return undefined;
 
     return connectDuelRoomSocket(roomCode, {
@@ -592,7 +608,10 @@ export function DuelRoomPage() {
       onDuelStarted: ({ room: updatedRoom }) => setRoom(updatedRoom),
       onDuelCancelled: ({ room: updatedRoom }) => setRoom(updatedRoom),
       onSubmissionSynced: ({ room: updatedRoom }) => {
-        if (updatedRoom) setRoom((current) => ({ ...current, ...updatedRoom }));
+        if (updatedRoom) {
+          setRoom((current) => (current ? { ...current, ...updatedRoom } : updatedRoom));
+          setSyncCooldown(5);
+        }
       },
     });
   }, [roomCode]);
@@ -678,6 +697,44 @@ export function DuelRoomPage() {
     navigate('/');
   };
 
+  const syncProblem = async (problemId) => {
+    if (syncCooldown > 0 || syncingProblemId) return;
+    setSyncingProblemId(problemId);
+    setError('');
+    setSyncMessage('');
+
+    try {
+      const response = await duelApi.syncProblemSubmissions({ roomCode, problemId });
+      const data = response?.data || response;
+      const updatedRoom = data?.room;
+      const result = data?.result;
+      const submissions = data?.submissions || [];
+
+      if (updatedRoom) setRoom((current) => ({ ...current, ...updatedRoom }));
+      const refreshed = await duelApi.fetchRoom(roomCode);
+      setRoom(refreshed.room || refreshed.data?.room || refreshed);
+
+      if (result?.accepted) {
+        setSyncMessage('Accepted! Problem solved.');
+      } else if (submissions.some((s) => s.status === 'running')) {
+        setSyncMessage('Codeforces is still judging (Testing). Check again in a few seconds.');
+      } else if ((result?.penaltyApplied || 0) > 0) {
+        setSyncMessage('Wrong submission judged (-10 penalty applied).');
+      } else {
+        setSyncMessage('No new accepted submissions yet.');
+      }
+
+      setSyncCooldown(5);
+    } catch (err) {
+      if (!handleAuthOrError(err) && /wait \d+s/i.test(err.message)) {
+        const match = err.message.match(/wait (\d+)s/i);
+        if (match) setSyncCooldown(Number(match[1]));
+      }
+    } finally {
+      setSyncingProblemId('');
+    }
+  };
+
   if (loading) {
     return <DuelPageShell eyebrow="DUEL LOBBY" title="Loading Room" subtitle="Fetching the latest room state..." />;
   }
@@ -722,7 +779,7 @@ export function DuelRoomPage() {
                   : room.status === 'cancelled'
                   ? 'This duel room has been cancelled'
                   : room.status === 'active'
-                  ? 'Solve on Codeforces — submissions sync automatically'
+                  ? 'Solve on Codeforces, then check submissions'
                   : hasPlayersInEitherTeam
                   ? 'Ready to start contest'
                   : 'Waiting for players to join'}
@@ -745,7 +802,13 @@ export function DuelRoomPage() {
           {room.status === 'active' ? (
             <>
               <div className="room-inline-timer"><span>TIME REMAINING</span><DuelCountdown endsAt={room.endsAt} onExpire={refreshRoom} /></div>
-              <ActiveContestPanel room={{ ...room, viewerTeam: currentParticipant?.team }} />
+              <ActiveContestPanel
+                room={{ ...room, viewerTeam: currentParticipant?.team }}
+                onSyncProblem={syncProblem}
+                syncingProblemId={syncingProblemId}
+                syncCooldown={syncCooldown}
+                syncMessage={syncMessage}
+              />
             </>
           ) : room.status === 'completed' ? (
             <DuelResultsPanel room={room} />

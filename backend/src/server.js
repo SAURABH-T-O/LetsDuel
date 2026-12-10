@@ -4,10 +4,6 @@ import { connectDatabase, disconnectDatabase } from './config/database.js';
 import { env } from './config/env.js';
 import { initializeSocket } from './socket/index.js';
 import { initProblemSyncJob } from './services/problemSyncService.js';
-import {
-  startActiveDuelSyncLoop,
-  stopActiveDuelSyncLoop,
-} from './services/submissionService.js';
 
 const app = createApp();
 const server = http.createServer(app);
@@ -17,7 +13,6 @@ initializeSocket(server);
 const startServer = async () => {
   await connectDatabase();
   initProblemSyncJob();
-  startActiveDuelSyncLoop();
 
   server.listen(env.port, () => {
     console.log(`LetsDuel backend running on port ${env.port}`);
@@ -26,7 +21,6 @@ const startServer = async () => {
 
 const shutdown = async (signal) => {
   console.log(`${signal} received. Shutting down...`);
-  stopActiveDuelSyncLoop();
 
   server.close(async () => {
     await disconnectDatabase();
