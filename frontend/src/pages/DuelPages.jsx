@@ -169,24 +169,35 @@ export function CreateDuelRoomPage() {
               </div>
 
               <div className="config-group">
-                <h3>Topic / Tag</h3>
-                <select
-                  className="duel-custom-input duel-select"
-                  value={settings.tags[0] || 'all'}
-                  onChange={(e) =>
-                    setSettings({
-                      ...settings,
-                      tags: e.target.value === 'all' ? [] : [e.target.value],
-                    })
-                  }
-                >
-                  <option value="all">All</option>
-                  {availableTags.map((tag) => (
-                    <option key={tag} value={tag}>
-                      {tag}
-                    </option>
-                  ))}
-                </select>
+                <h3>Topics / Tags</h3>
+                <p className="config-hint">Select one or more topics (matches questions with any selected topic), or choose All.</p>
+                <div className="topic-chip-grid">
+                  <button
+                    type="button"
+                    className={`topic-chip ${settings.tags.length === 0 ? 'active' : ''}`}
+                    onClick={() => setSettings({ ...settings, tags: [] })}
+                  >
+                    All
+                  </button>
+                  {availableTags.map((tag) => {
+                    const selected = settings.tags.includes(tag);
+                    return (
+                      <button
+                        type="button"
+                        key={tag}
+                        className={`topic-chip ${selected ? 'active' : ''}`}
+                        onClick={() => {
+                          const nextTags = selected
+                            ? settings.tags.filter((item) => item !== tag)
+                            : [...settings.tags, tag];
+                          setSettings({ ...settings, tags: nextTags });
+                        }}
+                      >
+                        {tag}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <label className="duel-checkbox">

@@ -531,13 +531,34 @@
   }
 }
 
-.duel-select {
-  padding: 0 16px;
-  background-color: #121216;
-  cursor: pointer;
+.topic-chip-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-height: 210px;
+  overflow-y: auto;
+  padding: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.25);
 }
 
-.duel-select option {
-  background-color: #121216;
-  color: #ffffff;
+.topic-chip {
+  padding: 8px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(255, 255, 255, 0.78);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 160ms ease, background 160ms ease, color 160ms ease;
+}
+
+.topic-chip:hover,
+.topic-chip.active {
+  border-color: rgba(255, 31, 45, 0.65);
+  background: rgba(255, 31, 45, 0.14);
+  color: var(--red);
 }

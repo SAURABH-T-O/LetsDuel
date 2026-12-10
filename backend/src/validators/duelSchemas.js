@@ -13,7 +13,7 @@ const settingsSchema = z
     questionCount: z.number().int().min(1).max(50),
     difficultyMin: z.number().int().min(800).max(3500),
     difficultyMax: z.number().int().min(800).max(3500),
-    tags: z.array(z.string().trim().min(1).max(60)).max(10).optional().default([]),
+    tags: z.array(z.string().trim().min(1).max(60)).max(40).optional().default([]),
     durationMinutes: z.number().int().min(1).max(600),
     onlyUnsolved: z.boolean().optional(),
   })
