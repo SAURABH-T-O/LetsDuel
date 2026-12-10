@@ -22,7 +22,6 @@ const publicUser = (user) => ({
   codeforcesHandle: user.codeforcesHandle,
   role: user.role,
   isCodeforcesVerified: user.isCodeforcesVerified,
-  rating: user.rating,
   createdAt: user.createdAt,
 });
 

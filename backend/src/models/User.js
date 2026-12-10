@@ -19,37 +19,6 @@ const codeforcesVerificationSchema = new mongoose.Schema(
   { _id: false },
 );
 
-const ratingSchema = new mongoose.Schema(
-  {
-    current: {
-      type: Number,
-      default: 1200,
-      min: 0,
-    },
-    peak: {
-      type: Number,
-      default: 1200,
-      min: 0,
-    },
-    gamesPlayed: {
-      type: Number,
-      default: 0,
-      min: 0,
-    },
-    wins: {
-      type: Number,
-      default: 0,
-      min: 0,
-    },
-    losses: {
-      type: Number,
-      default: 0,
-      min: 0,
-    },
-  },
-  { _id: false },
-);
-
 const userSchema = new mongoose.Schema(
   {
     username: {
@@ -85,10 +54,6 @@ const userSchema = new mongoose.Schema(
     },
     codeforcesVerification: {
       type: codeforcesVerificationSchema,
-      default: () => ({}),
-    },
-    rating: {
-      type: ratingSchema,
       default: () => ({}),
     },
     tokenVersion: {
