@@ -73,6 +73,53 @@ export const getRoomByCode = async (roomCode) => {
   return room;
 };
 
+const getTeamLastAcceptedMs = (room, team) => {
+  const timestamps = [];
+
+  for (const item of room.problems || []) {
+    if (item.solvedByTeam === team && item.acceptedAt) {
+      timestamps.push(new Date(item.acceptedAt).getTime());
+    }
+  }
+
+  for (const participant of room.participants || []) {
+    if (participant.team === team && participant.lastAcceptedAt) {
+      timestamps.push(new Date(participant.lastAcceptedAt).getTime());
+    }
+  }
+
+  return timestamps.length ? Math.max(...timestamps) : null;
+};
+
+const getTeamWrongSubmissions = (room, team) =>
+  (room.participants || [])
+    .filter((participant) => participant.team === team)
+    .reduce((sum, participant) => sum + (participant.wrongSubmissions || 0), 0);
+
+export const resolveWinnerTeam = (room) => {
+  if (room.teamAScore !== room.teamBScore) {
+    return room.teamAScore > room.teamBScore ? 'A' : 'B';
+  }
+
+  const lastAcceptedA = getTeamLastAcceptedMs(room, 'A');
+  const lastAcceptedB = getTeamLastAcceptedMs(room, 'B');
+
+  if (lastAcceptedA !== lastAcceptedB) {
+    if (lastAcceptedA === null) return 'B';
+    if (lastAcceptedB === null) return 'A';
+    return lastAcceptedA < lastAcceptedB ? 'A' : 'B';
+  }
+
+  const wrongA = getTeamWrongSubmissions(room, 'A');
+  const wrongB = getTeamWrongSubmissions(room, 'B');
+
+  if (wrongA !== wrongB) {
+    return wrongA < wrongB ? 'A' : 'B';
+  }
+
+  return 'DRAW';
+};
+
 export const finalizeExpiredDuelRoom = async (room) => {
   if (
     room.status !== ROOM_STATUSES.ACTIVE ||
@@ -102,9 +149,7 @@ export const finalizeExpiredDuelRoom = async (room) => {
     if (room.status === ROOM_STATUSES.ACTIVE) {
       room.status = ROOM_STATUSES.COMPLETED;
       room.completedAt = room.endsAt;
-      room.winnerTeam = room.teamAScore === room.teamBScore
-        ? 'DRAW'
-        : room.teamAScore > room.teamBScore ? 'A' : 'B';
+      room.winnerTeam = resolveWinnerTeam(room);
       await room.save();
     }
   })().finally(() => {

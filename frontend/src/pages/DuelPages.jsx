@@ -497,7 +497,7 @@ export function RulesPanel({ mode }) {
       'Problems unlock one by one in order and award 50 × problem order points (50, 100, 150, ...).',
       'Only the first team to get Accepted (OK) on the active problem wins its points and unlocks the next problem.',
       'Each judged non-AC submission before the problem is solved deducts 10 points (+10 penalty); submissions still testing are not penalized.',
-      'Highest team score when all problems are solved or the timer ends wins (Draw if tied).',
+      'Highest team score wins. Ties are broken by the team that completed its last accepted problem faster, then by fewer wrong submissions (Draw if still tied).',
     ],
     'single-elimination': ['Valid counts only.', 'Winners advance.', 'Final winner is champion.'],
     'code-gauntlet': ['Strict 1v1.', 'Solve to unlock next problem.', 'Most solved wins.'],

@@ -14,7 +14,11 @@ import {
   mapCodeforcesVerdictToStatus,
 } from './codeforcesService.js';
 import { AppError } from '../utils/AppError.js';
-import { finalizeExpiredDuelRoom, populateRoomDetails } from './duelRoomService.js';
+import {
+  finalizeExpiredDuelRoom,
+  populateRoomDetails,
+  resolveWinnerTeam,
+} from './duelRoomService.js';
 
 const DEFAULT_SUBMISSION_FETCH_COUNT = 100;
 const WRONG_SUBMISSION_PENALTY = 10;
@@ -297,9 +301,7 @@ const applySubmissionScoring = async ({
       if (room.currentProblemOrder >= room.problems.length) {
         room.status = ROOM_STATUSES.COMPLETED;
         room.completedAt = roomProblem.acceptedAt;
-        room.winnerTeam = room.teamAScore === room.teamBScore
-          ? 'DRAW'
-          : room.teamAScore > room.teamBScore ? 'A' : 'B';
+        room.winnerTeam = resolveWinnerTeam(room);
       } else {
         room.currentProblemOrder += 1;
       }
