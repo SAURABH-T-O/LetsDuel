@@ -186,6 +186,9 @@ export const logout = asyncHandler(async (req, res) => {
   const refreshToken = req.body?.refreshToken || req.cookies?.refreshToken;
   await revokeRefreshToken(refreshToken);
 
+  res.clearCookie('accessToken');
+  res.clearCookie('refreshToken');
+
   res.status(200).json({
     success: true,
     message: 'Logged out successfully',

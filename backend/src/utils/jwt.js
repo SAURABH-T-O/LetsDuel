@@ -8,6 +8,7 @@ export const signAccessToken = (user) => {
       username: user.username,
       codeforcesHandle: user.codeforcesHandle,
       role: user.role,
+      tokenVersion: user.tokenVersion,
     },
     env.jwt.accessSecret,
     { expiresIn: env.jwt.accessExpiresIn },

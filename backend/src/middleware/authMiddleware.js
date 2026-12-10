@@ -28,6 +28,10 @@ export const authenticate = asyncHandler(async (req, _res, next) => {
     throw new AppError('User no longer exists', 401);
   }
 
+  if (payload.tokenVersion !== user.tokenVersion) {
+    throw new AppError('Session has been invalidated', 401);
+  }
+
   req.user = user;
   return next();
 });

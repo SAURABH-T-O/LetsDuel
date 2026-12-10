@@ -105,7 +105,13 @@ export const authApi = {
   resetPassword: (data) =>
     request('/auth/forgot-password/reset', { method: 'POST', body: data }),
   me: () => request('/auth/me'),
-  logout: () => request('/auth/logout', { method: 'POST' }).catch(() => ({})),
+  logout: () => {
+    const refreshToken = getRefreshToken();
+    return request('/auth/logout', {
+      method: 'POST',
+      ...(refreshToken ? { body: { refreshToken } } : {}),
+    }).catch(() => ({}));
+  },
 };
 
 const getCode = (arg) => (typeof arg === 'object' && arg !== null ? arg.roomCode : arg);

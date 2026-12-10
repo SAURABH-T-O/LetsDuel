@@ -20,8 +20,11 @@ export const initializeSocket = (httpServer) => {
       if (!token) return next(new Error('Authentication required'));
 
       const payload = verifyAccessToken(token);
-      const user = await User.findById(payload.sub).select('_id username');
+      const user = await User.findById(payload.sub).select('_id username tokenVersion');
       if (!user) return next(new Error('User no longer exists'));
+      if (payload.tokenVersion !== user.tokenVersion) {
+        return next(new Error('Invalid or expired access token'));
+      }
 
       socket.user = user;
       return next();
