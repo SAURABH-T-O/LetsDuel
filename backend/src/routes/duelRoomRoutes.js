@@ -6,6 +6,7 @@ import {
   joinRoom,
   leaveRoom,
   moveTeam,
+  rematchRoom,
   startRoom,
 } from '../controllers/duelRoomController.js';
 import { authenticate } from '../middleware/authMiddleware.js';
@@ -30,4 +31,5 @@ duelRoomRouter.patch(
 );
 duelRoomRouter.post('/:roomCode/start', validate(roomCodeParamSchema), startRoom);
 duelRoomRouter.post('/:roomCode/leave', validate(roomCodeParamSchema), leaveRoom);
+duelRoomRouter.post('/:roomCode/rematch', validate(roomCodeParamSchema), rematchRoom);
 duelRoomRouter.post('/:roomCode/cancel', validate(roomCodeParamSchema), cancelRoom);

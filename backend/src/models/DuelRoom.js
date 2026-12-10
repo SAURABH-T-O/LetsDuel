@@ -193,6 +193,10 @@ const duelRoomSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    rematchRoomCode: {
+      type: String,
+      default: null,
+    },
   },
   { timestamps: true },
 );

@@ -469,3 +469,58 @@ export const leaveDuelRoom = async ({ roomCode, user }) => {
   await populateRoomDetails(room);
   return room;
 };
+
+export const createRematchDuelRoom = async ({ roomCode, user }) => {
+  const room = await DuelRoom.findOne({
+    roomCode: roomCode.toUpperCase(),
+  });
+
+  if (!room) {
+    throw new AppError('Duel room not found', 404);
+  }
+
+  const isMember =
+    room.creator.toString() === user._id.toString() ||
+    room.participants.some(
+      (participant) => participant.user.toString() === user._id.toString(),
+    );
+
+  if (!isMember) {
+    throw new AppError('Only room participants can request a rematch', 403);
+  }
+
+  if (
+    room.status !== ROOM_STATUSES.COMPLETED &&
+    room.status !== ROOM_STATUSES.CANCELLED
+  ) {
+    throw new AppError(
+      'Rematch is only available after a duel ends or is cancelled',
+      400,
+    );
+  }
+
+  if (room.rematchRoomCode) {
+    const existingRematch = await DuelRoom.findOne({
+      roomCode: room.rematchRoomCode,
+    });
+
+    if (existingRematch && existingRematch.status === ROOM_STATUSES.WAITING) {
+      const joinedRematch = await joinDuelRoom({
+        roomCode: existingRematch.roomCode,
+        user,
+      });
+      return { room: joinedRematch, created: false };
+    }
+  }
+
+  const newRoom = await createDuelRoom({
+    creator: user,
+    mode: room.mode,
+    settings: room.settings.toObject ? room.settings.toObject() : room.settings,
+  });
+
+  room.rematchRoomCode = newRoom.roomCode;
+  await room.save();
+
+  return { room: newRoom, created: true };
+};

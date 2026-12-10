@@ -128,6 +128,7 @@ export const duelApi = {
     }),
   startContest: (roomCode) => request(`/duel-rooms/${getCode(roomCode)}/start`, { method: 'POST' }),
   leaveRoom: (roomCode) => request(`/duel-rooms/${getCode(roomCode)}/leave`, { method: 'POST' }),
+  rematchRoom: (roomCode) => request(`/duel-rooms/${getCode(roomCode)}/rematch`, { method: 'POST' }),
   cancelRoom: (roomCode) => request(`/duel-rooms/${getCode(roomCode)}/cancel`, { method: 'POST' }),
   syncProblemSubmissions: ({ roomCode, problemId, count = 100 }) =>
     request(`/submissions/rooms/${getCode(roomCode)}/problems/${problemId}/sync`, {

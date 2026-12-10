@@ -2,6 +2,7 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import {
   cancelDuelRoom,
   createDuelRoom,
+  createRematchDuelRoom,
   getRoomByCode,
   joinDuelRoom,
   leaveDuelRoom,
@@ -102,6 +103,26 @@ export const leaveRoom = asyncHandler(async (req, res) => {
   emitToDuelRoom(room.roomCode, event, { room });
 
   res.status(200).json({
+    success: true,
+    data: { room },
+  });
+});
+
+export const rematchRoom = asyncHandler(async (req, res) => {
+  const { room, created } = await createRematchDuelRoom({
+    roomCode: req.validated.params.roomCode,
+    user: req.user,
+  });
+
+  if (created) {
+    emitToDuelRoom(req.validated.params.roomCode, 'duel:rematch-created', {
+      rematchRoomCode: room.roomCode,
+    });
+  } else {
+    emitToDuelRoom(room.roomCode, 'duel:room-updated', { room });
+  }
+
+  res.status(created ? 201 : 200).json({
     success: true,
     data: { room },
   });

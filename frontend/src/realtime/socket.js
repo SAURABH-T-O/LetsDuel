@@ -1,4 +1,4 @@
-﻿import { io } from 'socket.io-client';
+import { io } from 'socket.io-client';
 import { getApiOrigin, refreshAccessToken } from '../api';
 import { getAuthToken } from '../utils/session';
 
@@ -31,6 +31,7 @@ export function connectDuelRoomSocket(roomCode, handlers = {}) {
   socket.on('duel:room-updated', handlers.onRoomUpdated || (() => {}));
   socket.on('duel:started', handlers.onDuelStarted || (() => {}));
   socket.on('duel:cancelled', handlers.onDuelCancelled || (() => {}));
+  socket.on('duel:rematch-created', handlers.onRematchCreated || (() => {}));
   socket.on('submission:synced', handlers.onSubmissionSynced || (() => {}));
   socket.on('tournament:updated', handlers.onTournamentUpdated || (() => {}));
 

@@ -36,15 +36,17 @@ export function ChoicePill({ active, children, onClick }) {
 }
 
 export function CreateDuelRoomPage() {
+  const location = useLocation();
   const navigate = useNavigate();
+  const prefill = location.state?.settings;
   const [step, setStep] = useState(1);
   const [settings, setSettings] = useState({
-    questionCount: 5,
-    difficultyMin: 800,
-    difficultyMax: 1400,
-    bracketSize: 8,
-    onlyUnsolved: true,
-    durationMinutes: 30,
+    questionCount: prefill?.questionCount ?? 5,
+    difficultyMin: prefill?.difficultyMin ?? 800,
+    difficultyMax: prefill?.difficultyMax ?? 1400,
+    bracketSize: prefill?.bracketSize ?? 8,
+    onlyUnsolved: prefill?.onlyUnsolved ?? true,
+    durationMinutes: prefill?.durationMinutes ?? 30,
   });
   const [mode, setMode] = useState('team-duel');
   const [loading, setLoading] = useState(false);
@@ -387,7 +389,7 @@ export function DuelCountdown({ endsAt, onExpire }) {
   return <strong className={`duel-countdown ${remaining === 0 ? 'expired' : ''}`}>{hours > 0 ? `${String(hours).padStart(2, '0')}:` : ''}{String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}</strong>;
 }
 
-export function DuelResultsPanel({ room }) {
+export function DuelResultsPanel({ room, onPlayAgain, onChangeSettings, actionLoading }) {
   const participants = [...(room.participants || [])].sort((a, b) => (b.score || 0) - (a.score || 0));
 
   return (
@@ -396,6 +398,14 @@ export function DuelResultsPanel({ room }) {
         <span>FINAL RESULT</span>
         <h2>{room.winnerTeam === 'DRAW' ? 'Draw' : `Team ${room.winnerTeam || '—'} Wins`}</h2>
         <p>The contest ended with {room.teamAScore || 0} points for Team A and {room.teamBScore || 0} points for Team B.</p>
+        <div className="room-action-row" style={{ justifyContent: 'center', marginTop: '18px' }}>
+          <PrimaryButton type="button" loading={actionLoading} onClick={onPlayAgain}>
+            {room.rematchRoomCode ? `Join Rematch (${room.rematchRoomCode})` : 'Play Again'}
+          </PrimaryButton>
+          <SecondaryButton type="button" disabled={actionLoading} onClick={onChangeSettings}>
+            New Settings
+          </SecondaryButton>
+        </div>
       </div>
       <TeamScoreboard room={room} />
       <div className="duel-results-grid">
@@ -565,6 +575,11 @@ export function DuelRoomPage() {
 
   useEffect(() => {
     let mounted = true;
+    setRoom(location.state?.room || null);
+    setLoading(!location.state?.room);
+    setError('');
+    setSyncMessage('');
+    setSyncCooldown(0);
 
     const loadRoom = async () => {
       try {
@@ -607,6 +622,9 @@ export function DuelRoomPage() {
       onRoomUpdated: ({ room: updatedRoom }) => setRoom(updatedRoom),
       onDuelStarted: ({ room: updatedRoom }) => setRoom(updatedRoom),
       onDuelCancelled: ({ room: updatedRoom }) => setRoom(updatedRoom),
+      onRematchCreated: ({ rematchRoomCode }) => {
+        setRoom((current) => (current ? { ...current, rematchRoomCode } : current));
+      },
       onSubmissionSynced: ({ room: updatedRoom }) => {
         if (updatedRoom) {
           setRoom((current) => (current ? { ...current, ...updatedRoom } : updatedRoom));
@@ -681,6 +699,40 @@ export function DuelRoomPage() {
     } finally {
       setActionLoading(false);
     }
+  };
+
+  const cancelRoom = async () => {
+    setActionLoading(true);
+    setError('');
+
+    try {
+      const response = await duelApi.cancelRoom({ roomCode });
+      const updatedRoom = response.room || response.data?.room || response;
+      setRoom(updatedRoom);
+    } catch (err) {
+      handleAuthOrError(err);
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const playAgain = async () => {
+    setActionLoading(true);
+    setError('');
+
+    try {
+      const response = await duelApi.rematchRoom({ roomCode });
+      const nextRoom = response.room || response.data?.room || response;
+      navigate(`/room/${nextRoom.roomCode}`, { state: { room: nextRoom } });
+    } catch (err) {
+      handleAuthOrError(err);
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const changeSettings = () => {
+    navigate('/create-duel', { state: { settings: room?.settings } });
   };
 
   const leaveRoom = async () => {
@@ -789,6 +841,11 @@ export function DuelRoomPage() {
             <div className="room-action-row">
               <SecondaryButton type="button" disabled={actionLoading} onClick={leaveRoom}>Leave Room</SecondaryButton>
               <SecondaryButton onClick={() => setRulesOpen(true)}>Rules</SecondaryButton>
+              {room.status === 'waiting' && isCreator && (
+                <SecondaryButton type="button" disabled={actionLoading} onClick={cancelRoom}>
+                  Cancel Room
+                </SecondaryButton>
+              )}
               {room.status === 'waiting' && (
                 <PrimaryButton type="button" loading={actionLoading} disabled={!canStartContest} onClick={startContest}>
                   Start Contest
@@ -811,7 +868,28 @@ export function DuelRoomPage() {
               />
             </>
           ) : room.status === 'completed' ? (
-            <DuelResultsPanel room={room} />
+            <DuelResultsPanel
+              room={room}
+              onPlayAgain={playAgain}
+              onChangeSettings={changeSettings}
+              actionLoading={actionLoading}
+            />
+          ) : room.status === 'cancelled' ? (
+            <section className="duel-results-panel">
+              <div className="duel-results-banner">
+                <span>CANCELLED</span>
+                <h2>Room Cancelled</h2>
+                <p>This duel room was cancelled before the contest started.</p>
+                <div className="room-action-row" style={{ justifyContent: 'center', marginTop: '18px' }}>
+                  <PrimaryButton type="button" loading={actionLoading} onClick={playAgain}>
+                    {room.rematchRoomCode ? `Join Rematch (${room.rematchRoomCode})` : 'Play Again'}
+                  </PrimaryButton>
+                  <SecondaryButton type="button" disabled={actionLoading} onClick={changeSettings}>
+                    New Settings
+                  </SecondaryButton>
+                </div>
+              </div>
+            </section>
           ) : (
             <RoomModePanel room={room} onMoveSlot={moveToSlot} />
           )}
