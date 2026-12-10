@@ -112,7 +112,8 @@ const getCode = (arg) => (typeof arg === 'object' && arg !== null ? arg.roomCode
 
 export const duelApi = {
   createRoom: (data) => request('/duel-rooms', { method: 'POST', body: data }),
-  fetchRoom: (roomCode) => request(`/duel-rooms/${getCode(roomCode)}`),
+  fetchRoom: (roomCode, { preview = false } = {}) =>
+    request(`/duel-rooms/${getCode(roomCode)}${preview ? '?preview=1' : ''}`),
   joinRoom: (roomCode) => request(`/duel-rooms/${getCode(roomCode)}/join`, { method: 'POST' }),
   moveTeamSlot: ({ roomCode, team, slot }) =>
     request(`/duel-rooms/${getCode(roomCode)}/team-slot`, {

@@ -199,7 +199,7 @@ export function JoinDuelRoomPage() {
 
     if (nextCode.length === 5) {
       try {
-        const data = await duelApi.fetchRoom(nextCode);
+        const data = await duelApi.fetchRoom(nextCode, { preview: true });
         setPreview(data.room || data.data?.room || data);
       } catch (err) {
         if (!isAuthenticated()) {

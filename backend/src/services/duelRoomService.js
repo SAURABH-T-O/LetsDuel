@@ -57,7 +57,7 @@ export const populateRoomDetails = (room) =>
 
 const finalizingRooms = new Map();
 
-export const getRoomByCode = async (roomCode) => {
+export const getRoomByCode = async (roomCode, user, { preview = false } = {}) => {
   const normalizedCode = roomCode.toUpperCase();
   let room = await DuelRoom.findOne({
     roomCode: normalizedCode,
@@ -65,6 +65,37 @@ export const getRoomByCode = async (roomCode) => {
 
   if (!room) {
     throw new AppError('Duel room not found', 404);
+  }
+
+  const isMember = Boolean(
+    user &&
+      (room.creator.toString() === user._id.toString() ||
+        room.participants.some(
+          (participant) => participant.user.toString() === user._id.toString(),
+        )),
+  );
+
+  if (!isMember) {
+    if (preview && room.status === ROOM_STATUSES.WAITING) {
+      await room.populate('creator', 'username codeforcesHandle');
+
+      return {
+        _id: room._id,
+        roomCode: room.roomCode,
+        creator: room.creator,
+        mode: room.mode,
+        status: room.status,
+        settings: room.settings,
+        participantCount: room.participants.length,
+      };
+    }
+
+    throw new AppError(
+      preview && room.status !== ROOM_STATUSES.WAITING
+        ? 'This duel room is no longer open for joining'
+        : 'Only room participants can view this duel room',
+      403,
+    );
   }
 
   room = await finalizeExpiredDuelRoom(room);

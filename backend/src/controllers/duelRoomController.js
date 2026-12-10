@@ -24,7 +24,9 @@ export const createRoom = asyncHandler(async (req, res) => {
 });
 
 export const getRoom = asyncHandler(async (req, res) => {
-  const room = await getRoomByCode(req.validated.params.roomCode);
+  const room = await getRoomByCode(req.validated.params.roomCode, req.user, {
+    preview: req.query.preview === '1',
+  });
 
   res.status(200).json({
     success: true,
